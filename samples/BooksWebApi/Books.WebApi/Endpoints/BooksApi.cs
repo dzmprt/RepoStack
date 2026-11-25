@@ -85,10 +85,10 @@ public static class BooksApi
         }, cancellationToken);
     }
 
-    private static async ValueTask<IResult> CreateBookAsync([FromServices] IMediator mediator, [FromBody] CreateBookCommand command, CancellationToken cancellationToken)
+    internal static async ValueTask<IResult> CreateBookAsync([FromServices] IMediator mediator, [FromBody] CreateBookCommand command, CancellationToken cancellationToken)
     {
         var book = await mediator.SendAsync<CreateBookCommand, Book>(command, cancellationToken);
-        return TypedResults.Created($"{ApiUrl}/{Version}/{Tag}/{book.BookId}", book);
+        return TypedResults.Created($"/{ApiUrl}/{Version}/{Tag}/{book.BookId}", book);
     }
 
     private static async ValueTask<IResult> UpdateBookAsync([FromServices] IMediator mediator, [FromRoute] int bookId, [FromBody] UpdateBookPayload payload, CancellationToken cancellationToken)

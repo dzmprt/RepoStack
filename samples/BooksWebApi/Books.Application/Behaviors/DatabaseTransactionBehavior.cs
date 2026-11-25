@@ -21,7 +21,7 @@ public class DatabaseTransactionBehavior<TRequest, TResponse>(ITransactionManage
         }
         catch (Exception)
         {
-            await transactionManager.RollbackTransactionIsExistsAsync();
+            await transactionManager.RollbackTransactionIfExistsAsync();
             throw;
         }
     }

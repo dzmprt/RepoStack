@@ -85,10 +85,10 @@ internal static class AuthorsApi
         }, cancellationToken);
     }
 
-    private static async ValueTask<IResult> CreateAuthorAsync([FromServices] IMediator mediator, [FromBody] CreateAuthorCommand command, CancellationToken cancellationToken)
+    internal static async ValueTask<IResult> CreateAuthorAsync([FromServices] IMediator mediator, [FromBody] CreateAuthorCommand command, CancellationToken cancellationToken)
     {
         var author = await mediator.SendAsync<CreateAuthorCommand, Author>(command, cancellationToken);
-        return TypedResults.Created($"{ApiUrl}/{Version}/{Tag}/{author.AuthorId}", author);
+        return TypedResults.Created($"/{ApiUrl}/{Version}/{Tag}/{author.AuthorId}", author);
     }
 
     private static async ValueTask<IResult> UpdateAuthorAsync([FromServices] IMediator mediator, [FromRoute] int authorId, [FromBody] UpdateAuthorPayload payload, CancellationToken cancellationToken)

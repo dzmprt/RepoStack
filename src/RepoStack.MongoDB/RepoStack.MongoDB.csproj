@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/dzmprt/RepoStack</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/dzmprt/RepoStack</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <Authors>Dzmitry Pratsko</Authors>
+    <Title>RepoStack MongoDB</Title>
+    <Description>MongoDB provider and repository implementations for RepoStack.</Description>
+    <Version>0.0.1-alpha-2</Version>
+    <PackageReleaseNotes>More methods and implementations have been added.</PackageReleaseNotes>
+    <PackageIcon>logo-mongodb.png</PackageIcon>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>repostack;repository;mongodb;mongodb-driver;</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="MongoDB.Driver" />
+  </ItemGroup>
+
+  
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\assets\logo-mongodb.png" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="RepoStack" />
+  </ItemGroup>
+</Project>

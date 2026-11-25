@@ -1,0 +1,7 @@
+@baseUrl = https://localhost:7127
+
+### Get a seeded genre
+GET {{baseUrl}}/api/v1/genres/by-name?genreName=MYSTERY%20%2F%20THRILLER
+
+### Get a missing genre
+GET {{baseUrl}}/api/v1/genres/by-name?genreName=UNKNOWN

@@ -121,4 +121,33 @@ public sealed class QueryTests
         var readOnlyOrderings = Assert.IsAssignableFrom<IList<IQueryOrder<Item>>>(query.Orderings);
         Assert.Throws<NotSupportedException>(() => readOnlyOrderings.Add(null!));
     }
+
+    [Fact]
+    public void DistinctProjectionDeduplicatesBeforeApplyingPaging()
+    {
+        var source = new[] { new Item(1, "a", 1), new Item(2, "b", 1), new Item(3, "c", 2) }.AsQueryable();
+        var query = new Query<Item, int>(null, item => item.Score,
+            [new QueryOrder<Item, int>(item => item.Id)], limit: 1, offset: 1);
+
+        Assert.Equal([2], query.ApplyDistinct(source));
+    }
+
+    [Fact]
+    public void RemovingDeclaredPagingPreservesCustomFilteringAndRange()
+    {
+        var query = new CustomPagedQuery();
+
+        Assert.Equal([3, 2], query.ApplyWithoutPagination(Items).Select(item => item.Id));
+    }
+
+    private sealed class CustomPagedQuery : IQuery<Item>
+    {
+        public Expression<Func<Item, bool>>? Predicate => null;
+        public IReadOnlyList<IQueryOrder<Item>> Orderings => [];
+        public int? Limit => 1;
+        public int? Offset => null;
+
+        public IQueryable<Item> ApplyQuery(IQueryable<Item> source) =>
+            source.OrderByDescending(item => item.Id).Take(1..4).Where(item => item.Id > 1).Take(1);
+    }
 }

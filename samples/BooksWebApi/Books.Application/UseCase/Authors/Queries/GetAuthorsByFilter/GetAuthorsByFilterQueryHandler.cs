@@ -21,9 +21,12 @@ internal sealed class GetAuthorsByFilterQueryHandler(IProvider<Author> authorPro
         }
         else
         {
-            var emptyQuery = new Query<Author>(null, null, request.Limit, request.Offset);
+            var emptyQuery = new Query<Author>(
+                author => !author.IsDeleted,
+                null,
+                request.Limit,
+                request.Offset);
             return await authorProvider.ToArrayAsync(emptyQuery, cancellationToken);
         }
-
     }
 }

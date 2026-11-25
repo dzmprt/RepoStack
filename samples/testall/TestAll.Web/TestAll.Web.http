@@ -1,0 +1,32 @@
+# Set baseUrl to the web HTTP endpoint shown by the Aspire dashboard.
+@baseUrl = http://localhost:5000
+
+### EF Core: bulk delete with a database-only predicate
+POST {{baseUrl}}/api/EntityFrameworkCore/tests/ef-delete-database-matches
+
+### PostgreSQL: collection membership
+GET {{baseUrl}}/api/PostgreSQL/tests/constructed-contains
+
+### SQL Server: collection membership
+GET {{baseUrl}}/api/SqlServer/tests/constructed-contains
+
+### PostgreSQL: native string concatenation
+GET {{baseUrl}}/api/PostgreSQL/tests/postgresql-string-concatenation
+
+### SQL Server: membership of a computed boolean
+GET {{baseUrl}}/api/SqlServer/tests/sqlserver-boolean-contains
+
+### PostgreSQL: numeric widening
+GET {{baseUrl}}/api/PostgreSQL/tests/widened-arithmetic
+
+### SQL Server: numeric widening
+GET {{baseUrl}}/api/SqlServer/tests/widened-arithmetic
+
+### SQL Server: single projected row with computed and repeated columns
+GET {{baseUrl}}/api/SqlServer/tests/sqlserver-single-projection
+
+### PostgreSQL: ordered distinct with a mapped ranking column name
+POST {{baseUrl}}/api/PostgreSQL/tests/postgresql-quoted-distinct
+
+### SQL Server: unordered distinct with computed and repeated columns
+POST {{baseUrl}}/api/SqlServer/tests/sqlserver-quoted-distinct?unordered=true

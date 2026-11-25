@@ -32,7 +32,10 @@ jobs:
         run: dotnet build --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test --configuration Release --no-build --logger trx
+        run: |
+          for project in tests/*/*.csproj; do
+            dotnet test "$project" --configuration Release --no-build --logger trx
+          done
 
       - name: Pack
         run: dotnet pack ./src/RepoStack.EntityFrameworkCore/RepoStack.EntityFrameworkCore.csproj --configuration Release --no-build --output ./nupkg

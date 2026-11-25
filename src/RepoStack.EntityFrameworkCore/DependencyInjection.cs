@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 
 namespace RepoStack.EntityFrameworkCore;
 
@@ -7,13 +8,11 @@ namespace RepoStack.EntityFrameworkCore;
 /// </summary>
 public static class DependencyInjection
 {
-    public static bool StartTransactionsBeforeAnyModification { get; private set; }
-
     /// <summary>
     /// Add RepoStack providers, repositories and transaction manager for EntityFrameworkCore:
-    /// <see cref="IProvider{}"/> -> <see cref="BaseProvider{}"/>;
-    /// <see cref="IRepository{}"/> -> <see cref="BaseRepository{}"/>;
-    /// <see cref="ITransactionManager"/> -> <see cref="TransactionManager"/>;
+    /// <see cref="IProvider{}"/> -> <see cref="BaseEntityFrameworkCoreProvider{}"/>;
+    /// <see cref="IRepository{}"/> -> <see cref="BaseEntityFrameworkCoreRepository{}"/>;
+    /// <see cref="ITransactionManager"/> -> <see cref="EntityFrameworkCoreTransactionManager"/>;
     /// </summary>
     /// <param name="services"><see cref="IServiceProvider"/>.</param>
     /// <param name="startTransactionsBeforeAnyModification">Run transactions by default before any database
@@ -22,11 +21,29 @@ public static class DependencyInjection
     /// <returns><see cref="IServiceProvider"/></returns>
     public static IServiceCollection AddRepoStackEntityFrameworkCore(this IServiceCollection services, bool startTransactionsBeforeAnyModification = false)
     {
-        StartTransactionsBeforeAnyModification = startTransactionsBeforeAnyModification;
+        var options = new EntityFrameworkCoreOptions
+        {
+            StartTransactionsBeforeAnyModification = startTransactionsBeforeAnyModification
+        };
 
         return services
-            .AddTransient(typeof(IProvider<>), typeof(BaseProvider<>))
-            .AddTransient(typeof(IRepository<>), typeof(BaseRepository<>))
-            .AddScoped<ITransactionManager, TransactionManager>();
+            .AddSingleton(options)
+            .AddTransient(typeof(IProvider<>), typeof(BaseEntityFrameworkCoreProvider<>))
+            .AddTransient(typeof(IRepository<>), typeof(BaseEntityFrameworkCoreRepository<>))
+            .AddScoped<ITransactionManager, EntityFrameworkCoreTransactionManager>();
+    }
+
+    /// <summary>
+    /// Adds RepoStack Entity Framework Core services using the registered context type.
+    /// </summary>
+    public static IServiceCollection AddRepoStackEntityFrameworkCore<TContext>(
+        this IServiceCollection services,
+        bool startTransactionsBeforeAnyModification = false)
+        where TContext : DbContext
+    {
+        services.AddScoped<DbContext>(provider =>
+            provider.GetRequiredService<TContext>());
+        return services.AddRepoStackEntityFrameworkCore(
+            startTransactionsBeforeAnyModification);
     }
 }

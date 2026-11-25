@@ -92,7 +92,7 @@ Console.WriteLine($"Single remaining required: {(await provider.SingleAsync(canc
 var rollbackProduct = new Product { Name = "Rolled back", Category = "Demo", Price = 1, Stock = 1 };
 await transactionManager.BeginTransactionIfNotExistsAsync(cancellationToken);
 await repository.AddAsync(rollbackProduct, cancellationToken);
-await transactionManager.RollbackTransactionIsExistsAsync();
+await transactionManager.RollbackTransactionIfExistsAsync();
 
 Console.WriteLine($"Transaction active after rollback: {transactionManager.IsTransactionStarted}");
 Console.WriteLine($"Rolled back item exists: {await provider.AnyAsync(new Query<Product>(product => product.Name == "Rolled back"), cancellationToken)}");

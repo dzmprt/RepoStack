@@ -1,0 +1,402 @@
+using System.Linq.Expressions;
+using MongoDB.Driver;
+using MongoDB.Driver.Linq;
+
+namespace RepoStack.MongoDB;
+
+/// <summary>
+/// MongoDB implementation of the RepoStack read provider contract.
+/// </summary>
+public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : class
+{
+    private readonly MongoDBTransactionManager transactionManager;
+
+    protected readonly IMongoCollection<TEntity> Collection;
+
+    public BaseMongoDBProvider(
+        IMongoDatabase database,
+        MongoDBOptions options,
+        MongoDBTransactionManager transactionManager)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(transactionManager);
+
+        this.transactionManager = transactionManager;
+        Collection = database.GetCollection<TEntity>(options.CollectionNameResolver(typeof(TEntity)));
+    }
+
+    public virtual async ValueTask<TEntity[]> ToArrayAsync(
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return (await CreateQuery(specQuery).ToListAsync(cancellationToken)).ToArray();
+    }
+
+    public virtual ValueTask<TEntity[]> ToArrayAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        IQueryOrder<TEntity>[]? orderings,
+        int? limit,
+        int? offset,
+        CancellationToken cancellationToken) =>
+        ToArrayAsync(new Query<TEntity>(predicate, orderings, limit, offset), cancellationToken);
+
+    public virtual async ValueTask<TEntity[]> ToArrayAsync(CancellationToken cancellationToken) =>
+        (await CreateQueryable().ToListAsync(cancellationToken)).ToArray();
+
+    public virtual async ValueTask<TEntity[]> DistinctAsync(
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        var values = await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .ToListAsync(cancellationToken);
+        return ApplyPagination(values.Distinct(), specQuery.Limit, specQuery.Offset)
+            .ToArray();
+    }
+
+    public virtual async ValueTask<TResult[]> ToArrayAsync<TResult>(
+        IQuery<TEntity, TResult> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return (await CreateQuery(specQuery).ToListAsync(cancellationToken)).ToArray();
+    }
+
+    public virtual async ValueTask<TResult[]> DistinctAsync<TResult>(
+        IQuery<TEntity, TResult> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        var values = await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .ToListAsync(cancellationToken);
+        return ApplyPagination(values.Distinct(), specQuery.Limit, specQuery.Offset)
+            .ToArray();
+    }
+
+    public virtual async ValueTask<TEntity?> FirstOrDefaultAsync(
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public virtual async ValueTask<TEntity> FirstAsync(
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .FirstAsync(cancellationToken);
+    }
+
+    public virtual ValueTask<TEntity?> FirstOrDefaultAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        CancellationToken cancellationToken) =>
+        FirstOrDefaultAsync(new Query<TEntity>(predicate), cancellationToken);
+
+    public virtual ValueTask<TEntity> FirstAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        CancellationToken cancellationToken) =>
+        FirstAsync(new Query<TEntity>(predicate), cancellationToken);
+
+    public virtual ValueTask<TEntity?> FirstOrDefaultAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        IQueryOrder<TEntity>[]? orderings,
+        int? limit,
+        int? offset,
+        CancellationToken cancellationToken) =>
+        FirstOrDefaultAsync(new Query<TEntity>(predicate, orderings), cancellationToken);
+
+    public virtual ValueTask<TEntity> FirstAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        IQueryOrder<TEntity>[]? orderings,
+        int? limit,
+        int? offset,
+        CancellationToken cancellationToken) =>
+        FirstAsync(new Query<TEntity>(predicate, orderings), cancellationToken);
+
+    public virtual async ValueTask<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken) =>
+        await CreateQueryable().FirstOrDefaultAsync(cancellationToken);
+
+    public virtual async ValueTask<TEntity> FirstAsync(CancellationToken cancellationToken) =>
+        await CreateQueryable().FirstAsync(cancellationToken);
+
+    public virtual async ValueTask<TResult?> FirstOrDefaultAsync<TResult>(
+        IQuery<TEntity, TResult> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public virtual async ValueTask<TResult> FirstAsync<TResult>(
+        IQuery<TEntity, TResult> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .FirstAsync(cancellationToken);
+    }
+
+    public virtual async ValueTask<TEntity?> SingleOrDefaultAsync(
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public virtual ValueTask<TEntity?> SingleOrDefaultAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        CancellationToken cancellationToken) =>
+        SingleOrDefaultAsync(new Query<TEntity>(predicate), cancellationToken);
+
+    public virtual ValueTask<TEntity?> SingleOrDefaultAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        IQueryOrder<TEntity>[]? orderings,
+        int? limit,
+        int? offset,
+        CancellationToken cancellationToken) =>
+        SingleOrDefaultAsync(new Query<TEntity>(predicate, orderings), cancellationToken);
+
+    public virtual async ValueTask<TEntity?> SingleOrDefaultAsync(CancellationToken cancellationToken) =>
+        await CreateQueryable().SingleOrDefaultAsync(cancellationToken);
+
+    public virtual async ValueTask<TResult?> SingleOrDefaultAsync<TResult>(
+        IQuery<TEntity, TResult> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public virtual async ValueTask<TEntity> SingleAsync(
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .SingleAsync(cancellationToken);
+    }
+
+    public virtual ValueTask<TEntity> SingleAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        CancellationToken cancellationToken) =>
+        SingleAsync(new Query<TEntity>(predicate), cancellationToken);
+
+    public virtual async ValueTask<TEntity> SingleAsync(CancellationToken cancellationToken) =>
+        await CreateQueryable().SingleAsync(cancellationToken);
+
+    public virtual async ValueTask<TResult> SingleAsync<TResult>(
+        IQuery<TEntity, TResult> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            .SingleAsync(cancellationToken);
+    }
+
+    public virtual async ValueTask<long> CountAsync(
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        var query = IsCustomQuery(specQuery)
+            ? MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+            : CreateQueryWithoutPagination(specQuery);
+        return await query.LongCountAsync(cancellationToken);
+    }
+
+    public virtual ValueTask<long> CountAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        CancellationToken cancellationToken) =>
+        CountAsync(new Query<TEntity>(predicate), cancellationToken);
+
+    public virtual async ValueTask<long> CountAsync(CancellationToken cancellationToken) =>
+        await CreateQueryable().LongCountAsync(cancellationToken);
+
+    public virtual async ValueTask<long> CountAsync<TResult>(
+        IQuery<TEntity, TResult> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        if (IsCustomQuery(specQuery))
+        {
+            return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+                .LongCountAsync(cancellationToken);
+        }
+
+        return await CreateQueryWithoutPagination(
+                new Query<TEntity>(specQuery.Predicate))
+            .LongCountAsync(cancellationToken);
+    }
+
+    public virtual async ValueTask<bool> AnyAsync(
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        return await CreateQuery(specQuery).AnyAsync(cancellationToken);
+    }
+
+    public virtual ValueTask<bool> AnyAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        CancellationToken cancellationToken) =>
+        AnyAsync(new Query<TEntity>(predicate), cancellationToken);
+
+    public virtual async ValueTask<bool> AnyAsync<TResult>(
+        IQuery<TEntity, TResult> specQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(specQuery);
+        ArgumentNullException.ThrowIfNull(specQuery.Selector);
+        if (IsCustomQuery(specQuery))
+        {
+            return await CreateQuery(specQuery)
+                .AnyAsync(cancellationToken);
+        }
+
+        return await CreateQuery(new Query<TEntity>(
+                specQuery.Predicate,
+                specQuery.Orderings,
+                specQuery.Limit,
+                specQuery.Offset))
+            .AnyAsync(cancellationToken);
+    }
+
+    public virtual async ValueTask<bool> AnyAsync(CancellationToken cancellationToken) =>
+        await CreateQueryable().AnyAsync(cancellationToken);
+
+    public virtual ValueTask<long?> MinAsync(
+        Expression<Func<TEntity, long>> selector,
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken) =>
+        AggregateAsync(selector, specQuery, minimum: true, cancellationToken);
+
+    public virtual ValueTask<long?> MinAsync(
+        Expression<Func<TEntity, long>> selector,
+        CancellationToken cancellationToken) =>
+        MinAsync(selector, new Query<TEntity>(), cancellationToken);
+
+    public virtual ValueTask<string?> MinAsync(
+        Expression<Func<TEntity, string>> selector,
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken) =>
+        AggregateAsync(selector, specQuery, minimum: true, cancellationToken);
+
+    public virtual ValueTask<string?> MinAsync(
+        Expression<Func<TEntity, string>> selector,
+        CancellationToken cancellationToken) =>
+        MinAsync(selector, new Query<TEntity>(), cancellationToken);
+
+    public virtual ValueTask<long?> MaxAsync(
+        Expression<Func<TEntity, long>> selector,
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken) =>
+        AggregateAsync(selector, specQuery, minimum: false, cancellationToken);
+
+    public virtual ValueTask<long?> MaxAsync(
+        Expression<Func<TEntity, long>> selector,
+        CancellationToken cancellationToken) =>
+        MaxAsync(selector, new Query<TEntity>(), cancellationToken);
+
+    public virtual ValueTask<string?> MaxAsync(
+        Expression<Func<TEntity, string>> selector,
+        IQuery<TEntity> specQuery,
+        CancellationToken cancellationToken) =>
+        AggregateAsync(selector, specQuery, minimum: false, cancellationToken);
+
+    public virtual ValueTask<string?> MaxAsync(
+        Expression<Func<TEntity, string>> selector,
+        CancellationToken cancellationToken) =>
+        MaxAsync(selector, new Query<TEntity>(), cancellationToken);
+
+    private IQueryable<TEntity> CreateQueryable()
+    {
+        var session = transactionManager.Session;
+        return session is null
+            ? Collection.AsQueryable()
+            : Collection.AsQueryable(session);
+    }
+
+    private IQueryable<TEntity> CreateQuery(IQuery<TEntity> query) =>
+        MongoQuerySemantics.Normalize(query.ApplyQuery(CreateQueryable()));
+
+    private IQueryable<TEntity> CreateQueryWithoutPagination(IQuery<TEntity> query) =>
+        CreateQuery(new Query<TEntity>(query.Predicate));
+
+    private IQueryable<TResult> CreateQuery<TResult>(IQuery<TEntity, TResult> query)
+    {
+        if (query.Selector is null)
+        {
+            throw new ArgumentNullException(nameof(query.Selector));
+        }
+
+        return MongoQuerySemantics.Normalize(query.ApplyQuery(CreateQueryable()));
+    }
+
+    private static bool IsCustomQuery(IQuery<TEntity> query) =>
+        query.GetType() != typeof(Query<TEntity>);
+
+    private static bool IsCustomQuery<TResult>(IQuery<TEntity, TResult> query) =>
+        query.GetType() != typeof(Query<TEntity, TResult>);
+
+    private static IEnumerable<TResult> ApplyPagination<TResult>(
+        IEnumerable<TResult> values,
+        int? limit,
+        int? offset)
+    {
+        if (offset.HasValue)
+        {
+            values = values.Skip(offset.Value);
+        }
+
+        return limit.HasValue ? values.Take(limit.Value) : values;
+    }
+
+    private async ValueTask<T?> AggregateAsync<T>(
+        Expression<Func<TEntity, T>> selector,
+        IQuery<TEntity> specQuery,
+        bool minimum,
+        CancellationToken cancellationToken)
+        where T : struct
+    {
+        ArgumentNullException.ThrowIfNull(selector);
+        ArgumentNullException.ThrowIfNull(specQuery);
+        var query = CreateQuery(specQuery).Select(MongoQuerySemantics.Normalize(selector));
+        if (!await query.AnyAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return minimum
+            ? await query.MinAsync(cancellationToken)
+            : await query.MaxAsync(cancellationToken);
+    }
+
+    private async ValueTask<string?> AggregateAsync(
+        Expression<Func<TEntity, string>> selector,
+        IQuery<TEntity> specQuery,
+        bool minimum,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(selector);
+        ArgumentNullException.ThrowIfNull(specQuery);
+        var query = CreateQuery(specQuery).Select(MongoQuerySemantics.Normalize(selector));
+        if (!await query.AnyAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return minimum
+            ? await query.MinAsync(cancellationToken)
+            : await query.MaxAsync(cancellationToken);
+    }
+}

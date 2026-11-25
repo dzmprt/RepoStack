@@ -2,8 +2,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace RepoStack.EntityFrameworkCore;
 
-public class TransactionManager(DbContext dbContext) : ITransactionManager
+public class EntityFrameworkCoreTransactionManager : ITransactionManager
 {
+    private readonly DbContext dbContext;
+
+    public EntityFrameworkCoreTransactionManager(DbContext dbContext)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        this.dbContext = dbContext;
+    }
+
     public bool IsTransactionStarted => dbContext.Database.CurrentTransaction != null;
 
     public async ValueTask BeginTransactionIfNotExistsAsync(CancellationToken cancellationToken)
@@ -22,11 +30,12 @@ public class TransactionManager(DbContext dbContext) : ITransactionManager
         }
     }
 
-    public async ValueTask RollbackTransactionIsExistsAsync()
+    public async ValueTask RollbackTransactionIfExistsAsync()
     {
         if (dbContext.Database.CurrentTransaction != null)
         {
             await dbContext.Database.RollbackTransactionAsync();
+            dbContext.ChangeTracker.Clear();
         }
     }
 }

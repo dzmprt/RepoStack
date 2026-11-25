@@ -24,6 +24,6 @@
     <PackageReference Include="MitMediator" />
   </ItemGroup>
         <ItemGroup>
-    <PackageReference Include="RepoStack" />
+    <ProjectReference Include="..\..\..\src\RepoStack\RepoStack.csproj" />
   </ItemGroup>
 </Project>

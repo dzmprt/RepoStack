@@ -6,23 +6,26 @@
         <Nullable>enable</Nullable>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageProjectUrl>https://github.com/dzmprt/RepoStack</PackageProjectUrl>
-        <RepositoryUrl>https://github.com/dzmprt/PureSpec</RepositoryUrl>
+        <RepositoryUrl>https://github.com/dzmprt/RepoStack</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
         <Authors>Dzmitry Pratsko</Authors>
         <Title>RepoStack EntityFrameworkCore</Title>
-        <Version>0.0.1-alpha-1</Version>
-        <PackageReleaseNotes>Add expression-based provider overloads for filtering, ordering, and paging.</PackageReleaseNotes>
+        <Description>Entity Framework Core provider and repository implementations for RepoStack.</Description>
+        <Version>0.0.1-alpha-2</Version>
+        <PackageReleaseNotes>More methods and implementations have been added.</PackageReleaseNotes>
         <PackageIcon>logo-efcore.png</PackageIcon>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageTags>repostack;repository;entityframeworkcore;efcore;</PackageTags>
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.EntityFrameworkCore"/>
-    </ItemGroup>
-        <ItemGroup>
-        <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
+        <PackageReference Include="Microsoft.EntityFrameworkCore" />
     </ItemGroup>
     <ItemGroup>
-        <None Include="..\..\assets\logo-efcore.png" Pack="true" PackagePath=""/>
+        <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    </ItemGroup>
+    <ItemGroup>
+        <None Include="..\..\assets\logo-efcore.png" Pack="true" PackagePath="" />
     </ItemGroup>
       <ItemGroup>
     <PackageReference Include="RepoStack" />

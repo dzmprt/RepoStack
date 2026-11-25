@@ -6,12 +6,15 @@
         <Nullable>enable</Nullable>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageProjectUrl>https://github.com/dzmprt/RepoStack</PackageProjectUrl>
-        <RepositoryUrl>https://github.com/dzmprt/PureSpec</RepositoryUrl>
+        <RepositoryUrl>https://github.com/dzmprt/RepoStack</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
         <Authors>Dzmitry Pratsko</Authors>
         <Title>RepoStack</Title>
-        <Version>0.0.1-alpha-1</Version>
-        <PackageReleaseNotes>Add expression-based IProvider overloads for common entity queries.</PackageReleaseNotes>
+        <Description>Database-agnostic repository and query abstractions for .NET applications.</Description>
+        <Version>0.0.1-alpha-2</Version>
+        <PackageReleaseNotes>More methods and implementations have been added.</PackageReleaseNotes>
         <PackageIcon>logo.png</PackageIcon>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageTags>repostack;repository;</PackageTags>
     </PropertyGroup>
 
@@ -20,6 +23,12 @@
     </ItemGroup>
     <ItemGroup>
         <None Include="..\..\assets\logo.png" Pack="true" PackagePath=""/>
+    </ItemGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="RepoStack.PostgreSQL" />
+        <InternalsVisibleTo Include="RepoStack.SqlServer" />
+        <InternalsVisibleTo Include="RepoStack.EntityFrameworkCore" />
+        <InternalsVisibleTo Include="RepoStack.MongoDB" />
     </ItemGroup>
 
 </Project>

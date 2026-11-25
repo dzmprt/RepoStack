@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Swashbuckle.AspNetCore" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/RepoStack.MongoDB/RepoStack.MongoDB.csproj" />
+    <ProjectReference Include="../../../src/RepoStack.PostgreSQL/RepoStack.PostgreSQL.csproj" />
+    <ProjectReference Include="../../../src/RepoStack.SqlServer/RepoStack.SqlServer.csproj" />
+    <ProjectReference Include="../../../src/RepoStack.EntityFrameworkCore/RepoStack.EntityFrameworkCore.csproj" />
+  </ItemGroup>
+
+</Project>

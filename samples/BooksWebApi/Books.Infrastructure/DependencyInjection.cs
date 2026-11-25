@@ -17,12 +17,22 @@ public static class DependencyInjection
     /// <returns><see cref="IServiceProvider"/></returns>
     public static IServiceCollection AddPersistenceServices(this IServiceCollection services)
     {
-        var connection = new SqliteConnection("Data Source=:memory:");
-        connection.Open();
         return services
-            .AddDbContext<DbContext, ApplicationDbContext>(options => { options.UseSqlite(connection); })
-            .AddRepoStackEntityFrameworkCore(true)
-        ;
-
+            .AddSingleton(_ =>
+            {
+                var connectionString = new SqliteConnectionStringBuilder
+                {
+                    DataSource = $"RepoStackBooks-{Guid.NewGuid():N}",
+                    Mode = SqliteOpenMode.Memory,
+                    Cache = SqliteCacheMode.Shared,
+                    Pooling = false
+                }.ToString();
+                var keeperConnection = new SqliteConnection(connectionString);
+                keeperConnection.Open();
+                return keeperConnection;
+            })
+            .AddDbContext<DbContext, ApplicationDbContext>((provider, options) =>
+                options.UseSqlite(provider.GetRequiredService<SqliteConnection>().ConnectionString))
+            .AddRepoStackEntityFrameworkCore(true);
     }
 }

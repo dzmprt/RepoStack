@@ -25,5 +25,5 @@ public interface ITransactionManager
     /// <summary>
     /// Rolls back the active transaction.
     /// </summary>
-    ValueTask RollbackTransactionIsExistsAsync();
+    ValueTask RollbackTransactionIfExistsAsync();
 }
