@@ -11,7 +11,7 @@
         <Authors>Dzmitry Pratsko</Authors>
         <Title>RepoStack</Title>
         <Description>Database-agnostic repository and query abstractions for .NET applications.</Description>
-        <Version>0.0.1-alpha-2</Version>
+        <Version>0.0.1-rc</Version>
         <PackageReleaseNotes>More methods and implementations have been added.</PackageReleaseNotes>
         <PackageIcon>logo.png</PackageIcon>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>

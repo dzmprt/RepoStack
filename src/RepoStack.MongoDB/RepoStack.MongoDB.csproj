@@ -11,7 +11,7 @@
     <Authors>Dzmitry Pratsko</Authors>
     <Title>RepoStack MongoDB</Title>
     <Description>MongoDB provider and repository implementations for RepoStack.</Description>
-    <Version>0.0.1-alpha-2</Version>
+    <Version>0.0.1-rc</Version>
     <PackageReleaseNotes>More methods and implementations have been added.</PackageReleaseNotes>
     <PackageIcon>logo-mongodb.png</PackageIcon>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

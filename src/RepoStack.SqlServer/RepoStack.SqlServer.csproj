@@ -11,7 +11,7 @@
     <Authors>Dzmitry Pratsko</Authors>
     <Title>RepoStack SQL Server</Title>
     <Description>SQL Server provider and repository implementations for RepoStack using Microsoft.Data.SqlClient.</Description>
-    <Version>0.0.1-alpha-2</Version>
+    <Version>0.0.1-rc</Version>
     <PackageReleaseNotes>More methods and implementations have been added.</PackageReleaseNotes>
     <PackageIcon>logo-sqlserver.png</PackageIcon>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

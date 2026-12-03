@@ -11,7 +11,7 @@
         <Authors>Dzmitry Pratsko</Authors>
         <Title>RepoStack EntityFrameworkCore</Title>
         <Description>Entity Framework Core provider and repository implementations for RepoStack.</Description>
-        <Version>0.0.1-alpha-2</Version>
+        <Version>0.0.1-rc</Version>
         <PackageReleaseNotes>More methods and implementations have been added.</PackageReleaseNotes>
         <PackageIcon>logo-efcore.png</PackageIcon>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -27,7 +27,7 @@
     <ItemGroup>
         <None Include="..\..\assets\logo-efcore.png" Pack="true" PackagePath="" />
     </ItemGroup>
-      <ItemGroup>
-    <PackageReference Include="RepoStack" />
-  </ItemGroup>
+    <ItemGroup>
+        <PackageReference Include="RepoStack" />
+    </ItemGroup>
 </Project>
