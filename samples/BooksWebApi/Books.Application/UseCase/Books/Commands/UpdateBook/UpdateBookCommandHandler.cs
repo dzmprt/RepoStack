@@ -1,5 +1,4 @@
 using Books.Application.Exceptions;
-using Books.Application.UseCase.Books.Commands.CreateBook;
 using Books.Domain;
 using MitMediator;
 using Books.Application.DbQueries;
@@ -8,7 +7,7 @@ using RepoStack;
 namespace Books.Application.UseCase.Books.Commands.UpdateBook;
 
 /// <summary>
-/// Handler for <see cref="CreateBookCommand"/>
+/// Handler for <see cref="UpdateBookCommand"/>
 /// </summary>
 public class UpdateBookCommandHandler(
     IRepository<Book> booksRepository,

@@ -16,15 +16,15 @@ internal sealed class GetAuthorsByFilterQueryHandler(IProvider<Author> authorPro
         var freeText = request.FreeText?.Trim().ToUpperInvariant();
         if (!string.IsNullOrWhiteSpace(freeText))
         {
-            var byFreeTextQuery = new AuthorByFreeTextQuery(freeText, false, request.Limit, request.Offset);
+            var byFreeTextQuery = new AuthorByFreeTextQuery(freeText, false, request.Limit ?? 10, request.Offset);
             return await authorProvider.ToArrayAsync(byFreeTextQuery, cancellationToken);
         }
         else
         {
             var emptyQuery = new Query<Author>(
                 author => !author.IsDeleted,
-                null,
-                request.Limit,
+                [new QueryOrder<Author, int>(a => a.AuthorId)],
+                request.Limit ?? 10,
                 request.Offset);
             return await authorProvider.ToArrayAsync(emptyQuery, cancellationToken);
         }

@@ -1,5 +1,7 @@
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace RepoStack.EntityFrameworkCore;
 
@@ -9,19 +11,19 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
 
     protected readonly DbSet<TEntity> DbSet;
 
-    protected readonly bool AsNoTracing;
-
-    public BaseEntityFrameworkCoreProvider(DbContext dbContext, bool useAsNoTracing = true)
+    public BaseEntityFrameworkCoreProvider(DbContext dbContext)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         DbContext = dbContext;
         DbSet = DbContext.Set<TEntity>();
-        AsNoTracing = useAsNoTracing;
     }
 
     public virtual async ValueTask<long> CountAsync(IQuery<TEntity> specQuery, CancellationToken cancellationToken)
     {
-        var query = CreateQueryWithoutPagination(specQuery);
+        ArgumentNullException.ThrowIfNull(specQuery);
+        var query = QueryExecutionExtensions.UsesDefaultApplication<IQuery<TEntity>, Query<TEntity>>(specQuery)
+            ? NormalizeQuery(QueryState<TEntity>.ApplyOrdered(CreateSource(), specQuery.Predicate, []))
+            : NormalizeQuery(specQuery.ApplyWithoutPagination(CreateSource()));
         return await query.LongCountAsync(cancellationToken);
     }
 
@@ -31,23 +33,22 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
     public virtual async ValueTask<long> CountAsync<TResult>(IQuery<TEntity, TResult> specQuery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
-        return specQuery.GetType() != typeof(Query<TEntity, TResult>)
+        ArgumentNullException.ThrowIfNull(specQuery.Selector);
+        return !QueryExecutionExtensions.UsesDefaultApplication<IQuery<TEntity, TResult>, Query<TEntity, TResult>>(specQuery)
             ? await NormalizeQuery(specQuery.ApplyWithoutPagination(CreateSource()))
                 .LongCountAsync(cancellationToken)
-            : await CreateQueryByQuery(
-                    new Query<TEntity>(specQuery.Predicate, specQuery.Orderings))
+            : await NormalizeQuery(QueryState<TEntity>.ApplyOrdered(CreateSource(), specQuery.Predicate, []))
                 .LongCountAsync(cancellationToken);
     }
 
     public virtual async ValueTask<long> CountAsync(CancellationToken cancellationToken)
     {
-        var queryable = DbSet.AsQueryable();
-        return await queryable.LongCountAsync(cancellationToken);
+        return await CreateSource().LongCountAsync(cancellationToken);
     }
 
     public virtual async ValueTask<TResult?> FirstOrDefaultAsync<TResult>(IQuery<TEntity, TResult> specQuery, CancellationToken cancellationToken)
     {
-        var query = CreateQueryByQueryWithProjectionWithoutPagination(specQuery);
+        var query = NormalizeQuery(specQuery.ApplyForFirst(CreateSource(), KeySelectors(required: false)));
         return await query.FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -55,20 +56,19 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
         IQuery<TEntity, TResult> specQuery,
         CancellationToken cancellationToken)
     {
-        var query = CreateQueryByQueryWithProjectionWithoutPagination(specQuery);
+        var query = NormalizeQuery(specQuery.ApplyForFirst(CreateSource(), KeySelectors(required: false)));
         return await query.FirstAsync(cancellationToken);
     }
 
     public virtual async ValueTask<TEntity?> FirstOrDefaultAsync(IQuery<TEntity> specQuery, CancellationToken cancellationToken)
     {
-        var query = CreateQueryWithoutPagination(specQuery);
+        var query = NormalizeQuery(specQuery.ApplyForFirst(CreateSource(), KeySelectors(required: false)));
         return await query.FirstOrDefaultAsync(cancellationToken);
     }
 
     public virtual async ValueTask<TEntity> FirstAsync(CancellationToken cancellationToken)
     {
-        var query = CreateSource();
-        return await query.FirstAsync(cancellationToken);
+        return await FirstAsync(new Query<TEntity>(), cancellationToken);
     }
 
     public virtual ValueTask<TEntity?> FirstOrDefaultAsync(Expression<Func<TEntity, bool>>? predicate,
@@ -120,32 +120,44 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
         IQuery<TEntity> specQuery,
         CancellationToken cancellationToken)
     {
-        if (specQuery.Orderings.Count == 0)
+        ArgumentNullException.ThrowIfNull(specQuery);
+        if (specQuery.Orderings.Count == 0 && !specQuery.Limit.HasValue && !specQuery.Offset.HasValue)
         {
             return await NormalizeQuery(specQuery.ApplyDistinct(CreateSource()))
                 .ToArrayAsync(cancellationToken);
         }
 
-        var values = await NormalizeQuery(specQuery.ApplyWithoutPagination(CreateSource()))
-            .ToArrayAsync(cancellationToken);
-        return ApplyPagination(values.Distinct(), specQuery.Limit, specQuery.Offset)
-            .ToArray();
+        var page = new DistinctPage<TEntity>(specQuery.Limit, specQuery.Offset, projection: false);
+        var source = NormalizeQuery(StablePage(specQuery).ApplyWithoutPagination(CreateSource()));
+        await foreach (var value in source.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (page.Add(value))
+                break;
+        }
+        return page.ToArray();
     }
 
     public virtual async ValueTask<TResult[]> DistinctAsync<TResult>(
         IQuery<TEntity, TResult> specQuery,
         CancellationToken cancellationToken)
     {
-        if (specQuery.Orderings.Count == 0)
+        ArgumentNullException.ThrowIfNull(specQuery);
+        ArgumentNullException.ThrowIfNull(specQuery.Selector);
+        if (specQuery.Orderings.Count == 0 && !specQuery.Limit.HasValue && !specQuery.Offset.HasValue)
         {
             return await NormalizeQuery(specQuery.ApplyDistinct(CreateSource()))
                 .ToArrayAsync(cancellationToken);
         }
 
-        var values = await NormalizeQuery(specQuery.ApplyWithoutPagination(CreateSource()))
-            .ToArrayAsync(cancellationToken);
-        return ApplyPagination(values.Distinct(), specQuery.Limit, specQuery.Offset)
-            .ToArray();
+        var page = new DistinctPage<TResult>(specQuery.Limit, specQuery.Offset,
+            projection: typeof(TResult) != typeof(TEntity) || specQuery.Selector.Body is MemberInitExpression or NewExpression);
+        var source = NormalizeQuery(StablePage(specQuery).ApplyWithoutPagination(CreateSource()));
+        await foreach (var value in source.AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (page.Add(value))
+                break;
+        }
+        return page.ToArray();
     }
 
     public virtual async ValueTask<TEntity[]> ToArrayAsync(IQuery<TEntity> specQuery, CancellationToken cancellationToken)
@@ -223,7 +235,7 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
     {
         ArgumentNullException.ThrowIfNull(specQuery);
         ArgumentNullException.ThrowIfNull(specQuery.Selector);
-        if (specQuery.GetType() != typeof(Query<TEntity, TResult>))
+        if (!QueryExecutionExtensions.UsesDefaultApplication<IQuery<TEntity, TResult>, Query<TEntity, TResult>>(specQuery))
         {
             return await CreateQueryByQueryWithProjection(specQuery).AnyAsync(cancellationToken);
         }
@@ -238,46 +250,22 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
 
     public virtual async ValueTask<TEntity[]> ToArrayAsync(CancellationToken cancellationToken)
     {
-        var query = DbSet.AsQueryable();
-        if (AsNoTracing)
-        {
-            query = query.AsNoTracking();
-        }
-
-        return await query.ToArrayAsync(cancellationToken);
+        return await CreateSource().ToArrayAsync(cancellationToken);
     }
 
     public virtual async ValueTask<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken)
     {
-        var query = DbSet.AsQueryable();
-        if (AsNoTracing)
-        {
-            query = query.AsNoTracking();
-        }
-
-        return await query.FirstOrDefaultAsync(cancellationToken);
+        return await FirstOrDefaultAsync(new Query<TEntity>(), cancellationToken);
     }
 
     public virtual async ValueTask<TEntity?> SingleOrDefaultAsync(CancellationToken cancellationToken)
     {
-        var query = DbSet.AsQueryable();
-        if (AsNoTracing)
-        {
-            query = query.AsNoTracking();
-        }
-
-        return await query.SingleOrDefaultAsync(cancellationToken);
+        return await CreateSource().SingleOrDefaultAsync(cancellationToken);
     }
 
     public virtual async ValueTask<bool> AnyAsync(CancellationToken cancellationToken)
     {
-        var query = DbSet.AsQueryable();
-        if (AsNoTracing)
-        {
-            query = query.AsNoTracking();
-        }
-
-        return await query.AnyAsync(cancellationToken);
+        return await CreateSource().AnyAsync(cancellationToken);
     }
 
     public virtual async ValueTask<TEntity> SingleAsync(IQuery<TEntity> specQuery, CancellationToken cancellationToken)
@@ -290,7 +278,7 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
         IQuery<TEntity> specQuery,
         CancellationToken cancellationToken)
     {
-        var query = CreateQueryWithoutPagination(specQuery);
+        var query = NormalizeQuery(specQuery.ApplyForFirst(CreateSource(), KeySelectors(required: false)));
         return await query.FirstAsync(cancellationToken);
     }
 
@@ -299,14 +287,7 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
 
     public virtual async ValueTask<TEntity> SingleAsync(CancellationToken cancellationToken)
     {
-        var query = DbSet.AsQueryable();
-
-        if (AsNoTracing)
-        {
-            query = query.AsNoTracking();
-        }
-
-        return await query.SingleAsync(cancellationToken);
+        return await CreateSource().SingleAsync(cancellationToken);
     }
 
     public virtual async ValueTask<TResult> SingleAsync<TResult>(IQuery<TEntity, TResult> specQuery, CancellationToken cancellationToken)
@@ -315,10 +296,57 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
         return await query.SingleAsync(cancellationToken);
     }
 
-    private IQueryable<TEntity> CreateQueryByQuery(IQuery<TEntity> query)
+    private IQuery<TEntity> StablePage(IQuery<TEntity> query)
+    {
+        if ((!query.Limit.HasValue && !query.Offset.HasValue) ||
+            !QueryExecutionExtensions.UsesDefaultApplication<IQuery<TEntity>, Query<TEntity>>(query))
+            return query;
+
+        var orders = QueryPaging.Stable(query.Orderings, KeySelectors());
+        return ReferenceEquals(orders, query.Orderings)
+            ? query
+            : new Query<TEntity>(query.Predicate, orders, query.Limit, query.Offset);
+    }
+
+    private IQuery<TEntity, TResult> StablePage<TResult>(IQuery<TEntity, TResult> query)
+    {
+        if ((!query.Limit.HasValue && !query.Offset.HasValue) ||
+            !QueryExecutionExtensions.UsesDefaultApplication<IQuery<TEntity, TResult>, Query<TEntity, TResult>>(query))
+            return query;
+
+        var orders = QueryPaging.Stable(query.Orderings, KeySelectors());
+        return ReferenceEquals(orders, query.Orderings)
+            ? query
+            : new Query<TEntity, TResult>(query.Predicate, query.Selector, orders, query.Limit, query.Offset);
+    }
+
+    // The same CLR type can have different keys in different EF models.
+    private static readonly ConditionalWeakTable<IKey, LambdaExpression[]> Selectors = new();
+
+    private LambdaExpression[] KeySelectors(bool required = true)
+    {
+        var key = DbSet.EntityType.FindPrimaryKey();
+        if (key is null && !required)
+            return [];
+        if (key is null)
+            throw new NotSupportedException("Paged queries require a primary key.");
+        return Selectors.GetValue(key, static key =>
+        {
+            var row = Expression.Parameter(typeof(TEntity), "row");
+            return key.Properties.Select(property =>
+            {
+                Expression value = property.PropertyInfo is { } member
+                    ? Expression.Property(row, member)
+                    : Expression.Call(typeof(EF), nameof(EF.Property), [property.ClrType], row, Expression.Constant(property.Name));
+                return Expression.Lambda(value, row);
+            }).ToArray();
+        });
+    }
+
+    private protected IQueryable<TEntity> CreateQueryByQuery(IQuery<TEntity> query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return NormalizeQuery(query.ApplyQuery(CreateSource()));
+        return NormalizeQuery(StablePage(query).ApplyQuery(CreateSource()));
     }
 
     private IQueryable<TResult> CreateQueryByQueryWithProjection<TResult>(IQuery<TEntity, TResult> query)
@@ -329,54 +357,44 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
             throw new ArgumentNullException(nameof(query.Selector));
         }
 
-        return NormalizeQuery(query.ApplyQuery(CreateSource()));
+        return NormalizeQuery(StablePage(query).ApplyQuery(CreateSource()));
     }
 
-    internal IQueryable<T> NormalizeQuery<T>(IQueryable<T> query) =>
-        UsesPostgreSql ? query.Rewrite(PostgreSqlQuerySemantics.Instance) : query;
+    internal IQueryable<T> NormalizeQuery<T>(IQueryable<T> query)
+    {
+        query = query.Rewrite(RemoveTracking.Instance);
+        return Semantics is { } visitor ? query.Rewrite(visitor) : query;
+    }
 
     private Expression<TDelegate> NormalizeSelector<TDelegate>(Expression<TDelegate> selector) =>
-        UsesPostgreSql ? (Expression<TDelegate>)PostgreSqlQuerySemantics.Instance.Visit(selector) : selector;
+        Semantics is { } visitor ? (Expression<TDelegate>)visitor.Visit(selector) : selector;
 
-    private bool UsesPostgreSql => DbContext.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
-
-    private IQueryable<TEntity> CreateSource()
+    private ExpressionVisitor? Semantics => DbContext.Database.ProviderName switch
     {
-        var queryable = DbSet.AsQueryable();
-        return AsNoTracing ? queryable.AsNoTracking() : queryable;
+        "Npgsql.EntityFrameworkCore.PostgreSQL" => PostgreSqlQuerySemantics.Instance,
+        "Microsoft.EntityFrameworkCore.Sqlite" => SqliteQuerySemantics.Instance,
+        _ => null
+    };
+
+    private protected IQueryable<TEntity> CreateSource() => DbSet.AsNoTracking();
+
+    // A custom specification can append AsTracking even before a projection.
+    private sealed class RemoveTracking : ExpressionVisitor
+    {
+        internal static readonly RemoveTracking Instance = new();
+
+        protected override Expression VisitMethodCall(MethodCallExpression node) =>
+            node.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) &&
+            node.Method.Name == nameof(EntityFrameworkQueryableExtensions.AsTracking)
+                ? Visit(node.Arguments[0])
+                : base.VisitMethodCall(node);
     }
 
-    private static Query<TEntity> WithoutPagination(IQuery<TEntity> query)
-    {
-        ArgumentNullException.ThrowIfNull(query);
-        return new Query<TEntity>(query.Predicate, query.Orderings);
-    }
-
-    private static Query<TEntity, TResult> WithoutPagination<TResult>(
-        IQuery<TEntity, TResult> query)
-    {
-        ArgumentNullException.ThrowIfNull(query);
-        return new Query<TEntity, TResult>(query.Predicate, query.Selector, query.Orderings);
-    }
-
-    private static IEnumerable<TResult> ApplyPagination<TResult>(
-        IEnumerable<TResult> values,
-        int? limit,
-        int? offset)
-    {
-        if (offset.HasValue)
-        {
-            values = values.Skip(offset.Value);
-        }
-
-        return limit.HasValue ? values.Take(limit.Value) : values;
-    }
-
-    private IQueryable<TEntity> CreateQueryWithoutPagination(IQuery<TEntity> query)
+    private protected IQueryable<TEntity> CreateQueryWithoutPagination(IQuery<TEntity> query)
     {
         ArgumentNullException.ThrowIfNull(query);
         return query.GetType() == typeof(Query<TEntity>)
-            ? CreateQueryByQuery(WithoutPagination(query))
+            ? NormalizeQuery(QueryState<TEntity>.ApplyOrdered(CreateSource(), query.Predicate, query.Orderings))
             : NormalizeQuery(query.ApplyWithoutPagination(CreateSource()));
     }
 
@@ -390,7 +408,8 @@ public class BaseEntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where
         }
 
         return query.GetType() == typeof(Query<TEntity, TResult>)
-            ? CreateQueryByQueryWithProjection(WithoutPagination(query))
+            ? NormalizeQuery(QueryState<TEntity>.ApplyOrdered(CreateSource(), query.Predicate, query.Orderings)
+                .Select(query.Selector))
             : NormalizeQuery(query.ApplyWithoutPagination(CreateSource()));
     }
 

@@ -12,7 +12,7 @@ internal sealed class GetBooksByFilterQueryValidator : AbstractValidator<GetBook
     /// </summary>
     public GetBooksByFilterQueryValidator()
     {
-        RuleFor(q => q.Limit).GreaterThan(0).When(q => q.Limit.HasValue);
+        RuleFor(q => q.Limit).InclusiveBetween(1, 100).When(q => q.Limit.HasValue);
         RuleFor(q => q.Offset).GreaterThanOrEqualTo(0).When(q => q.Offset.HasValue);
         RuleFor(q => q.FreeText).MaximumLength(1000);
     }

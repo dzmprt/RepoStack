@@ -103,6 +103,38 @@ public sealed class SqlServerExpressionTranslatorTests
         Assert.Equal("CAST([Price] AS int)", projection.Sql);
     }
 
+    [Fact]
+    public void DeletePreservesTruncationAndRejectsUnsupportedNarrowing()
+    {
+        var builder = new SqlServerQueryBuilder<DecimalItem>(new SqlServerMetadata<DecimalItem>(new SqlServerOptions()));
+        var command = builder.BuildDelete(new Query<DecimalItem>(x => (long)x.Price != 1L));
+        Assert.Contains("AS bigint", command.Sql);
+        Assert.Throws<NotSupportedException>(() =>
+            builder.BuildDelete(new Query<DecimalItem>(x => (byte)x.Id == 1)));
+    }
+
+    [Fact]
+    public async Task CustomEvaluationRequiresOptInBeforeDatabaseAccess()
+    {
+        var provider = new BaseSqlServerProvider<Item>(new SqlServerOptions(), null!);
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            provider.CountAsync(new ReimplementedQuery(), default).AsTask());
+    }
+
+    [Fact]
+    public void CompositeKeyBreaksPagingTies()
+    {
+        var builder = new SqlServerQueryBuilder<Composite>(new SqlServerMetadata<Composite>(new SqlServerOptions()));
+        var command = builder.BuildDelete(new Query<Composite>(limit: 2));
+        Assert.Contains("ORDER BY [Tenant] ASC, [Code] ASC", command.Sql);
+    }
+
+    private sealed class Composite
+    {
+        [Key] public int Tenant { get; set; }
+        [Key] public int Code { get; set; }
+    }
+
     private sealed class DecimalItem
     {
         public int Id { get; set; }
@@ -553,7 +585,7 @@ public sealed class SqlServerExpressionTranslatorTests
 
         Assert.Equal(
             "SELECT [item_id], UPPER([Name]) FROM [catalog].[items]" +
-            " WHERE ([Score] > @w0) ORDER BY [Score] DESC OFFSET 5 ROWS FETCH NEXT 20 ROWS ONLY",
+            " WHERE ([Score] > @w0) ORDER BY [Score] DESC, [item_id] ASC OFFSET 5 ROWS FETCH NEXT 20 ROWS ONLY",
             command.Sql);
     }
 
@@ -565,7 +597,7 @@ public sealed class SqlServerExpressionTranslatorTests
             .Build(new Query<Item>(limit: 10, offset: 3));
 
         Assert.EndsWith(
-            "ORDER BY (SELECT 0) OFFSET 3 ROWS FETCH NEXT 10 ROWS ONLY",
+            "ORDER BY [item_id] ASC OFFSET 3 ROWS FETCH NEXT 10 ROWS ONLY",
             command.Sql);
     }
 
@@ -665,7 +697,8 @@ public sealed class SqlServerExpressionTranslatorTests
         var minimum = builder.BuildAggregate(query, item => (long)item.Score, "MIN");
         var maximum = builder.BuildAggregate(query, item => item.Name, "MAX");
 
-        Assert.StartsWith("SELECT * FROM (SELECT DISTINCT ", distinct.Sql);
+        Assert.Contains("ROW_NUMBER() OVER", distinct.Sql);
+        Assert.Contains("[item_id] AS [ordered_0]", distinct.Sql);
         Assert.Contains("OFFSET 2 ROWS FETCH NEXT 10 ROWS ONLY", distinct.Sql);
         Assert.Contains("SELECT MIN([aggregate_value]) FROM (SELECT ", minimum.Sql);
         Assert.Contains("[Score]", minimum.Sql);
@@ -944,5 +977,43 @@ public sealed class SqlServerExpressionTranslatorTests
             ValueTask.CompletedTask;
 
         public ValueTask RollbackTransactionIfExistsAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class ComputedKey
+    {
+        [DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+    }
+
+    [Fact]
+    public void ComputedKeysCanBeMatchedAndReturnedButNeverInserted()
+    {
+        var builder = new SqlServerQueryBuilder<ComputedKey>(new SqlServerMetadata<ComputedKey>(new SqlServerOptions()));
+        var row = new ComputedKey { Id = 7, Name = "name" };
+        var insert = builder.BuildInsert(row);
+        var upsert = builder.BuildUpsert(row);
+
+        Assert.Equal("name", Assert.Single(insert.Parameters).Value);
+        Assert.Contains("OUTPUT INSERTED.[Id]", insert.Sql);
+        Assert.Contains("[target].[Id] = [source].[Id]", upsert.Sql);
+        Assert.Contains("INSERT ([Name]) VALUES ([source].[Name])", upsert.Sql);
+        Assert.Contains("OUTPUT INSERTED.[Id]", upsert.Sql);
+    }
+
+    [Fact]
+    public void ProjectedCountIgnoresPagingAndExistsRetainsIt()
+    {
+        var metadata = new SqlServerMetadata<ComputedKey>(new SqlServerOptions());
+        var builder = new SqlServerQueryBuilder<ComputedKey>(metadata);
+        var query = new Query<ComputedKey, string>(r => r.Id > 0, r => r.Name,
+            [new QueryOrder<ComputedKey, string>(r => r.Name)], limit: 2, offset: 1);
+        var projection = SqlServerProjection<ComputedKey, string>.Create(query.Selector, metadata);
+        var count = builder.BuildCount(projection, query);
+        Assert.Contains("COUNT_BIG", count.Sql);
+        Assert.DoesNotContain("ORDER BY", count.Sql);
+        Assert.Contains("OFFSET", builder.BuildExists(projection, query).Sql);
+        Assert.DoesNotContain("ORDER BY", builder.BuildExists(projection,
+            new Query<ComputedKey, string>(query.Predicate, query.Selector, query.Orderings)).Sql);
     }
 }

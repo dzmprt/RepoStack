@@ -26,7 +26,8 @@ public interface IProvider<TEntity> where TEntity : class
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>All matching entities.</returns>
     ValueTask<TEntity[]> ToArrayAsync(Expression<Func<TEntity, bool>>? predicate,
-        IQueryOrder<TEntity>[]? orderings, int? limit, int? offset, CancellationToken cancellationToken);
+        IQueryOrder<TEntity>[]? orderings, int? limit, int? offset, CancellationToken cancellationToken) =>
+        ToArrayAsync(new Query<TEntity>(predicate, orderings, limit, offset), cancellationToken);
 
     /// <summary>
     /// Returns entities matching a query.
@@ -40,7 +41,8 @@ public interface IProvider<TEntity> where TEntity : class
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>All entities.</returns>
-    ValueTask<TEntity[]> ToArrayAsync(CancellationToken cancellationToken);
+    ValueTask<TEntity[]> ToArrayAsync(CancellationToken cancellationToken) =>
+        ToArrayAsync(new Query<TEntity>(), cancellationToken);
 
     /// <summary>
     /// Returns distinct entities matching a query. Pagination is applied after distinct values are selected.
@@ -75,9 +77,19 @@ public interface IProvider<TEntity> where TEntity : class
     /// <param name="predicate">The optional filter expression.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The first matching entity, or <see langword="null"/>.</returns>
-    ValueTask<TEntity?> FirstOrDefaultAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken);
+    ValueTask<TEntity?> FirstOrDefaultAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken) =>
+        FirstOrDefaultAsync(new Query<TEntity>(predicate), cancellationToken);
 
-    ValueTask<TEntity> FirstAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken);
+    /// <summary>
+    /// Returns the first matching entity.
+    /// </summary>
+    /// <param name="predicate">The filter to apply, or <see langword="null"/> to consider all entities.</param>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The first matching entity.</returns>
+    /// <exception cref="InvalidOperationException">No entity matches the selection.</exception>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
+    ValueTask<TEntity> FirstAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken) =>
+        FirstAsync(new Query<TEntity>(predicate), cancellationToken);
 
     /// <summary>
     /// Returns the first entity matching a filter and ordering, or the default value.
@@ -89,14 +101,16 @@ public interface IProvider<TEntity> where TEntity : class
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The first matching entity, or <see langword="null"/>.</returns>
     ValueTask<TEntity?> FirstOrDefaultAsync(Expression<Func<TEntity, bool>>? predicate,
-        IQueryOrder<TEntity>[]? orderings, int? limit, int? offset, CancellationToken cancellationToken);
+        IQueryOrder<TEntity>[]? orderings, int? limit, int? offset, CancellationToken cancellationToken) =>
+        FirstOrDefaultAsync(new Query<TEntity>(predicate, orderings), cancellationToken);
 
     /// <summary>
     /// Returns the first entity matching a filter and ordering.
     /// Limit and offset are accepted for API consistency but ignored.
     /// </summary>
     ValueTask<TEntity> FirstAsync(Expression<Func<TEntity, bool>>? predicate,
-        IQueryOrder<TEntity>[]? orderings, int? limit, int? offset, CancellationToken cancellationToken);
+        IQueryOrder<TEntity>[]? orderings, int? limit, int? offset, CancellationToken cancellationToken) =>
+        FirstAsync(new Query<TEntity>(predicate, orderings), cancellationToken);
 
     /// <summary>
     /// Returns the first matching entity or the default value.
@@ -117,9 +131,18 @@ public interface IProvider<TEntity> where TEntity : class
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The first entity, or <see langword="null"/>.</returns>
-    ValueTask<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken);
+    ValueTask<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken) =>
+        FirstOrDefaultAsync(new Query<TEntity>(), cancellationToken);
 
-    ValueTask<TEntity> FirstAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// Returns the first entity in the source.
+    /// </summary>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The first entity in the source.</returns>
+    /// <exception cref="InvalidOperationException">No entity matches the selection.</exception>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
+    ValueTask<TEntity> FirstAsync(CancellationToken cancellationToken) =>
+        FirstAsync(new Query<TEntity>(), cancellationToken);
 
     /// <summary>
     /// Returns the only projected result or the default value.
@@ -136,7 +159,8 @@ public interface IProvider<TEntity> where TEntity : class
     /// <param name="predicate">The optional filter expression.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The only matching entity, or <see langword="null"/>.</returns>
-    ValueTask<TEntity?> SingleOrDefaultAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken);
+    ValueTask<TEntity?> SingleOrDefaultAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken) =>
+        SingleOrDefaultAsync(new Query<TEntity>(predicate), cancellationToken);
 
     /// <summary>
     /// Returns the only entity matching a filter, or the default value.
@@ -148,7 +172,8 @@ public interface IProvider<TEntity> where TEntity : class
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The only matching entity, or <see langword="null"/>.</returns>
     ValueTask<TEntity?> SingleOrDefaultAsync(Expression<Func<TEntity, bool>>? predicate,
-        IQueryOrder<TEntity>[]? orderings, int? limit, int? offset, CancellationToken cancellationToken);
+        IQueryOrder<TEntity>[]? orderings, int? limit, int? offset, CancellationToken cancellationToken) =>
+        SingleOrDefaultAsync(new Query<TEntity>(predicate, orderings), cancellationToken);
 
     /// <summary>
     /// Returns the only matching entity or the default value.
@@ -163,7 +188,8 @@ public interface IProvider<TEntity> where TEntity : class
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The only entity, or <see langword="null"/>.</returns>
-    ValueTask<TEntity?> SingleOrDefaultAsync(CancellationToken cancellationToken);
+    ValueTask<TEntity?> SingleOrDefaultAsync(CancellationToken cancellationToken) =>
+        SingleOrDefaultAsync(new Query<TEntity>(), cancellationToken);
 
     /// <summary>
     /// Returns the only matching entity value.
@@ -180,7 +206,8 @@ public interface IProvider<TEntity> where TEntity : class
     /// <param name="predicate">The optional filter expression.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The only matching entity.</returns>
-    ValueTask<TEntity> SingleAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken);
+    ValueTask<TEntity> SingleAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken) =>
+        SingleAsync(new Query<TEntity>(predicate), cancellationToken);
 
     /// <summary>
     /// Returns the only matching entity value.
@@ -195,7 +222,8 @@ public interface IProvider<TEntity> where TEntity : class
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The only matching entity or throw exception.</returns>
-    ValueTask<TEntity> SingleAsync(CancellationToken cancellationToken);
+    ValueTask<TEntity> SingleAsync(CancellationToken cancellationToken) =>
+        SingleAsync(new Query<TEntity>(), cancellationToken);
 
     /// <summary>
     /// Counts entities matching a query without applying ordering, offset, or limit.
@@ -210,13 +238,15 @@ public interface IProvider<TEntity> where TEntity : class
     /// <param name="predicate">The optional filter expression.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The number of matching entities.</returns>
-    ValueTask<long> CountAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken);
+    ValueTask<long> CountAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken) =>
+        CountAsync(new Query<TEntity>(predicate), cancellationToken);
 
     /// <summary>
     /// Counts entities.
     /// </summary>
     /// <returns>The number of entities.</returns>
-    ValueTask<long> CountAsync(CancellationToken cancellationToken);
+    ValueTask<long> CountAsync(CancellationToken cancellationToken) =>
+        CountAsync(new Query<TEntity>(), cancellationToken);
 
     /// <summary>
     /// Counts projected entities matching a query without applying ordering, offset, or limit.
@@ -239,7 +269,8 @@ public interface IProvider<TEntity> where TEntity : class
     /// <param name="predicate">The optional filter expression.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns><see langword="true"/> when a matching entity exists.</returns>
-    ValueTask<bool> AnyAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken);
+    ValueTask<bool> AnyAsync(Expression<Func<TEntity, bool>>? predicate, CancellationToken cancellationToken) =>
+        AnyAsync(new Query<TEntity>(predicate), cancellationToken);
 
     /// <summary>
     /// Determines whether a projected query has any results.
@@ -254,41 +285,106 @@ public interface IProvider<TEntity> where TEntity : class
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns><see langword="true"/> when an entity exists.</returns>
-    ValueTask<bool> AnyAsync(CancellationToken cancellationToken);
+    ValueTask<bool> AnyAsync(CancellationToken cancellationToken) =>
+        AnyAsync(new Query<TEntity>(), cancellationToken);
 
+    /// <summary>
+    /// Computes the minimum value across entities matching the query.
+    /// </summary>
+    /// <param name="selector">The expression that selects the value to compare.</param>
+    /// <param name="specQuery">The query that selects the entities to evaluate.</param>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The minimum value, or <see langword="null"/> if there are no values.</returns>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
     ValueTask<long?> MinAsync(
         Expression<Func<TEntity, long>> selector,
         IQuery<TEntity> specQuery,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Computes the minimum value across all entities.
+    /// </summary>
+    /// <param name="selector">The expression that selects the value to compare.</param>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The minimum value, or <see langword="null"/> if there are no values.</returns>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
     ValueTask<long?> MinAsync(
         Expression<Func<TEntity, long>> selector,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken) =>
+        MinAsync(selector, new Query<TEntity>(), cancellationToken);
 
+    /// <summary>
+    /// Computes the minimum value across entities matching the query.
+    /// </summary>
+    /// <param name="selector">The expression that selects the value to compare.</param>
+    /// <param name="specQuery">The query that selects the entities to evaluate.</param>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The minimum value, or <see langword="null"/> if there are no values.</returns>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
     ValueTask<string?> MinAsync(
         Expression<Func<TEntity, string>> selector,
         IQuery<TEntity> specQuery,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Computes the minimum value across all entities.
+    /// </summary>
+    /// <param name="selector">The expression that selects the value to compare.</param>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The minimum value, or <see langword="null"/> if there are no values.</returns>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
     ValueTask<string?> MinAsync(
         Expression<Func<TEntity, string>> selector,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken) =>
+        MinAsync(selector, new Query<TEntity>(), cancellationToken);
 
+    /// <summary>
+    /// Computes the maximum value across entities matching the query.
+    /// </summary>
+    /// <param name="selector">The expression that selects the value to compare.</param>
+    /// <param name="specQuery">The query that selects the entities to evaluate.</param>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The maximum value, or <see langword="null"/> if there are no values.</returns>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
     ValueTask<long?> MaxAsync(
         Expression<Func<TEntity, long>> selector,
         IQuery<TEntity> specQuery,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Computes the maximum value across all entities.
+    /// </summary>
+    /// <param name="selector">The expression that selects the value to compare.</param>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The maximum value, or <see langword="null"/> if there are no values.</returns>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
     ValueTask<long?> MaxAsync(
         Expression<Func<TEntity, long>> selector,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken) =>
+        MaxAsync(selector, new Query<TEntity>(), cancellationToken);
 
+    /// <summary>
+    /// Computes the maximum value across entities matching the query.
+    /// </summary>
+    /// <param name="selector">The expression that selects the value to compare.</param>
+    /// <param name="specQuery">The query that selects the entities to evaluate.</param>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The maximum value, or <see langword="null"/> if there are no values.</returns>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
     ValueTask<string?> MaxAsync(
         Expression<Func<TEntity, string>> selector,
         IQuery<TEntity> specQuery,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Computes the maximum value across all entities.
+    /// </summary>
+    /// <param name="selector">The expression that selects the value to compare.</param>
+    /// <param name="cancellationToken">A token that can cancel the operation.</param>
+    /// <returns>The maximum value, or <see langword="null"/> if there are no values.</returns>
+    /// <exception cref="OperationCanceledException">The operation was canceled.</exception>
     ValueTask<string?> MaxAsync(
         Expression<Func<TEntity, string>> selector,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken) =>
+        MaxAsync(selector, new Query<TEntity>(), cancellationToken);
 }

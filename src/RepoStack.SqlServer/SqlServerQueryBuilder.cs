@@ -12,8 +12,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
         this.metadata = metadata;
     }
 
-    public string SelectColumns =>
-        string.Join(", ", metadata.Properties.Select(property => property.QuotedColumnName));
+    public string SelectColumns => metadata.SelectColumns;
 
     public SqlServerCommand Build<TResult>(
         IQuery<TEntity, TResult> query,
@@ -57,6 +56,14 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
             matches.Parameters);
     }
 
+    public SqlServerCommand BuildDeleteSelection(Expression<Func<TEntity, bool>>? predicate)
+    {
+        var where = TranslatePredicate(predicate, "w");
+        return new SqlServerCommand(
+            $"SELECT TOP (2) {SelectColumns} FROM {metadata.QuotedTableName} WITH (UPDLOCK, HOLDLOCK){where.Sql}",
+            where.Parameters);
+    }
+
     public SqlServerCommand BuildDeleteEntity(TEntity entity, Expression<Func<TEntity, bool>>? predicate)
     {
         var keys = metadata.KeyProperties
@@ -79,7 +86,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
         var properties = metadata.Properties
             .Where(property =>
                 !property.IsGenerated ||
-                property.IsKey && !IsDefaultValue(
+                property.IsIdentity && !IsDefaultValue(
                     property.Property.GetValue(entity),
                     property.Property.PropertyType))
             .ToArray();
@@ -177,7 +184,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
         var insertProperties = metadata.Properties
             .Where(property =>
                 !property.IsGenerated ||
-                property.IsKey && !IsDefaultValue(
+                property.IsIdentity && !IsDefaultValue(
                     property.Property.GetValue(entity),
                     property.Property.PropertyType))
             .ToArray();
@@ -228,7 +235,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
     public SqlServerCommand BuildFirst(IQuery<TEntity> query)
         => BuildCore(
             query.Predicate,
-            query.Orderings,
+            StableOrder(query.Orderings),
             null,
             null,
             $"TOP (1) {SelectColumns}",
@@ -239,7 +246,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
         IQuery<TEntity, TResult> query)
         => BuildCore(
             query.Predicate,
-            query.Orderings,
+            StableOrder(query.Orderings),
             null,
             null,
             $"TOP (1) {projection.Sql}",
@@ -247,7 +254,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
 
     public SqlServerCommand BuildDistinct(IQuery<TEntity> query)
     {
-        if (query.Orderings.Count == 0)
+        if (query.Orderings.Count == 0 && !query.Limit.HasValue && !query.Offset.HasValue)
         {
             var source = BuildCore(
                 query.Predicate,
@@ -256,7 +263,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
                 null,
                 SelectColumns,
                 []);
-            return BuildUnorderedDistinct(source, query.Limit, query.Offset);
+            return BuildDistinct(source);
         }
 
         var projectedQuery = new Query<TEntity, TEntity>(
@@ -273,7 +280,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
         var projectedColumns = projection.Expressions
             .Select((expression, index) => $"{expression} AS [projected_{index}]")
             .ToArray();
-        if (query.Orderings.Count == 0)
+        if (query.Orderings.Count == 0 && !query.Limit.HasValue && !query.Offset.HasValue)
         {
             var source = BuildCore(
                 query.Predicate,
@@ -282,11 +289,11 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
                 null,
                 string.Join(", ", projectedColumns),
                 projection.Parameters);
-            return BuildUnorderedDistinct(source, query.Limit, query.Offset);
+            return BuildDistinct(source);
         }
 
         var where = TranslatePredicate(query.Predicate, "w");
-        var orderings = TranslateOrderingExpressions(query.Orderings, "o");
+        var orderings = TranslateOrderingExpressions(StableOrder(query.Orderings), "o");
         var orderingColumns = orderings
             .Select((ordering, index) => $"{ordering.Sql} AS [ordered_{index}]")
             .ToArray();
@@ -309,7 +316,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
             $"(PARTITION BY {partition} ORDER BY {rankedOrder}) AS [row_number] " +
             $"FROM ({sourceSql}) AS [paged]) AS [ranked] " +
             $"WHERE [row_number] = 1 ORDER BY {rankedOrder}" +
-            TranslatePagination(query.Limit, query.Offset, true);
+            TranslatePagination(query.Limit, query.Offset);
         var parameters = projection.Parameters
             .Concat(where.Parameters)
             .Concat(orderings.SelectMany(order => order.Parameters))
@@ -320,17 +327,6 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
 
     public SqlServerCommand BuildDistinct(SqlServerCommand query) =>
         new($"SELECT DISTINCT * FROM ({query.Sql}) AS [distinct_query]", query.Parameters);
-
-    private SqlServerCommand BuildUnorderedDistinct(SqlServerCommand source, int? limit, int? offset)
-    {
-        var distinct = BuildDistinct(source);
-        var pagination = TranslatePagination(limit, offset, false);
-        return pagination.Length == 0
-            ? distinct
-            : new SqlServerCommand(
-                $"SELECT * FROM ({distinct.Sql}) AS [distinct_page]{pagination}",
-                distinct.Parameters);
-    }
 
     public SqlServerCommand BuildAggregate<TResult>(
         IQuery<TEntity> query,
@@ -357,11 +353,8 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
     public SqlServerCommand BuildCount(SqlServerCommand query) =>
         new($"SELECT COUNT_BIG(*) FROM ({query.Sql}) AS [count_query]", query.Parameters);
 
-    public SqlServerCommand BuildCount(IQuery<TEntity> query)
-    {
-        var countSource = BuildCore(query.Predicate, [], null, null, SelectColumns, []);
-        return BuildCount(countSource);
-    }
+    public SqlServerCommand BuildCount(IQuery<TEntity> query) =>
+        BuildFilteredCount(query.Predicate);
 
     public SqlServerCommand BuildCount<TResult>(
         SqlServerProjection<TEntity, TResult> projection,
@@ -412,6 +405,12 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
         SqlServerProjection<TEntity, TResult> projection) =>
         BuildCore(query.Predicate, [], null, null, projection.Sql, projection.Parameters, single: true);
 
+    internal SqlServerCommand BuildFilteredCount(Expression<Func<TEntity, bool>>? predicate)
+    {
+        var where = TranslatePredicate(predicate, "w");
+        return new($"SELECT COUNT_BIG(*) FROM {metadata.QuotedTableName}{where.Sql}", where.Parameters);
+    }
+
     private SqlServerCommand BuildCore(
         Expression<Func<TEntity, bool>>? predicate,
         IReadOnlyList<IQueryOrder<TEntity>> orderings,
@@ -422,13 +421,16 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
         bool single = false)
     {
         var where = TranslatePredicate(predicate, "w");
-        var order = TranslateOrderings(orderings, "o");
-        var parameters = initialParameters.Concat(where.Parameters).Concat(order.Parameters).ToArray();
+        var order = TranslateOrderings(limit.HasValue || offset.HasValue
+            ? StableOrder(orderings) : orderings, "o");
+        var parameters = initialParameters.Count == 0 && order.Parameters.Count == 0
+            ? where.Parameters
+            : initialParameters.Concat(where.Parameters).Concat(order.Parameters).ToArray();
         var sql =
             $"SELECT {(single ? "TOP (2) " : string.Empty)}{select} FROM {metadata.QuotedTableName}" +
             where.Sql +
             order.Sql +
-            TranslatePagination(limit, offset, orderings.Count != 0);
+            TranslatePagination(limit, offset);
         return new SqlServerCommand(sql, parameters);
     }
 
@@ -446,6 +448,11 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
             predicate, metadata, parameterPrefix);
         var sql = translator.TranslatePredicate(predicate.Body);
         return new SqlServerClause(conjunction ? $" AND ({sql})" : $" WHERE {sql}", translator.Parameters);
+    }
+
+    private IReadOnlyList<IQueryOrder<TEntity>> StableOrder(IReadOnlyList<IQueryOrder<TEntity>> orderings)
+    {
+        return QueryPaging.Stable(orderings, RelationalMapping<TEntity>.KeySelectors);
     }
 
     private SqlServerClause TranslateOrderings(
@@ -469,14 +476,9 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
         string parameterPrefix) =>
         orderings.Select((ordering, index) =>
         {
-            var selectorProperty = ordering.GetType().GetProperty("KeySelector");
-            var descendingProperty = ordering.GetType().GetProperty("Descending");
-            if (selectorProperty?.GetValue(ordering) is not LambdaExpression selector ||
-                descendingProperty?.GetValue(ordering) is not bool descending)
-            {
-                throw new NotSupportedException(
-                    $"Ordering type '{ordering.GetType().Name}' is not supported by SQL Server.");
-            }
+            var selector = ordering.KeySelectorExpression ?? throw new NotSupportedException(
+                $"Ordering type '{ordering.GetType().Name}' does not expose a SQL sort expression.");
+            var descending = ordering.Descending;
 
             var translation = new SqlServerExpressionTranslator<TEntity>(
                     selector, metadata, $"{parameterPrefix}{index}_")
@@ -484,7 +486,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
             return new SqlServerOrdering(translation.Sql, descending, translation.Parameters);
         }).ToArray();
 
-    private static string TranslatePagination(int? limit, int? offset, bool hasOrdering)
+    private static string TranslatePagination(int? limit, int? offset)
     {
         if (limit is < 1)
         {
@@ -501,8 +503,7 @@ internal sealed class SqlServerQueryBuilder<TEntity> where TEntity : class
             return string.Empty;
         }
 
-        var order = hasOrdering ? string.Empty : " ORDER BY (SELECT 0)";
-        var result = $"{order} OFFSET {offset ?? 0} ROWS";
+        var result = $" OFFSET {offset ?? 0} ROWS";
         if (limit.HasValue)
         {
             result += $" FETCH NEXT {limit.Value} ROWS ONLY";

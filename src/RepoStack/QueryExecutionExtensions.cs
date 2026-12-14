@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 
 namespace RepoStack;
 
@@ -13,8 +14,16 @@ public static class QueryExecutionExtensions
     {
         var type = query.GetType();
         return type == typeof(TDefault) ||
-            (query is TDefault && type.GetInterfaceMap(typeof(TQuery)).TargetMethods
-                .All(method => method.DeclaringType == typeof(TDefault)));
+            (query is TDefault && ApplicationMap<TQuery, TDefault>.Cache.GetValue(
+                type, static t => new ApplicationMap<TQuery, TDefault>(t)).IsDefault);
+    }
+
+    // A derived query can explicitly reimplement any of the interface members.
+    private sealed class ApplicationMap<TQuery, TDefault>(Type type)
+    {
+        internal static readonly ConditionalWeakTable<Type, ApplicationMap<TQuery, TDefault>> Cache = new();
+        internal readonly bool IsDefault = type.GetInterfaceMap(typeof(TQuery)).TargetMethods
+            .All(method => method.DeclaringType == typeof(TDefault));
     }
 
     /// <summary>

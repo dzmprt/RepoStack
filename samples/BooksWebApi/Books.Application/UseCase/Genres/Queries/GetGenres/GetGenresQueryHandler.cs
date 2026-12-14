@@ -12,6 +12,7 @@ internal sealed class GetGenresQueryHandler(IProvider<Genre> _genreProvider) : I
     /// <inheritdoc/>
     public ValueTask<Genre[]> HandleAsync(GetGenresQuery request, CancellationToken cancellationToken)
     {
-        return _genreProvider.ToArrayAsync(cancellationToken);
+        var query = new Query<Genre>(orderings: [new QueryOrder<Genre, string>(g => g.GenreName)]);
+        return _genreProvider.ToArrayAsync(query, cancellationToken);
     }
 }

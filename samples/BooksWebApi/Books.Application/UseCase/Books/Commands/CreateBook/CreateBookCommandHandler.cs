@@ -35,9 +35,9 @@ public class CreateBookCommandHandler(
             throw new BadOperationException("Genre not found");
         }
 
-        var book = new Book(request.Title, author, genre);
+        var book = Book.ForExistingReferences(request.Title, author.AuthorId, genre.GenreName);
         book.Publish();
         await booksRepository.AddAsync(book, cancellationToken);
-        return book;
+        return await booksRepository.SingleAsync(new BookByIdQuery(book.BookId), cancellationToken);
     }
 }

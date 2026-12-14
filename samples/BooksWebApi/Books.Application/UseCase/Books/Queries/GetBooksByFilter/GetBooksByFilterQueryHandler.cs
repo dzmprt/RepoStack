@@ -18,7 +18,7 @@ internal sealed class GetBooksByFilterQueryHandler(IProvider<Book> booksProvider
         {
             freeText = null;
         }
-        var query = new BookByFreeTextQuery(freeText, true, request.Limit, request.Offset);
+        var query = new BookByFreeTextQuery(freeText, true, request.Limit ?? 10, request.Offset);
         return await booksProvider.ToArrayAsync(query, cancellationToken);
 
 

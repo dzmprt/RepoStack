@@ -33,13 +33,13 @@ public static class BooksApi
             .WithTags(Tag)
             .WithName("Get book by id.")
             .WithGroupName(Version)
-            .Produces<Book>();
+            .Produces<BookResponse>();
 
         app.MapGet($"{ApiUrl}/{Version}/{Tag}", GetBooksByFilterAsync)
             .WithTags(Tag)
             .WithName("Get books by filter.")
             .WithGroupName(Version)
-            .Produces<Book[]>();
+            .Produces<BookResponse[]>();
 
         #endregion
 
@@ -49,13 +49,13 @@ public static class BooksApi
             .WithTags(Tag)
             .WithName("Create book.")
             .WithGroupName(Version)
-            .Produces<Book>();
+            .Produces<BookResponse>(StatusCodes.Status201Created);
 
         app.MapPut($"{ApiUrl}/{Version}/{Tag}/{{bookId:int}}", UpdateBookAsync)
             .WithTags(Tag)
             .WithName("Update book.")
             .WithGroupName(Version)
-            .Produces<Book>();
+            .Produces<BookResponse>();
 
         app.MapPost($"{ApiUrl}/{Version}/{Tag}/{{bookId:int}}/unpublish", UnpublishBookAsync)
             .WithTags(Tag)
@@ -67,34 +67,34 @@ public static class BooksApi
         return app;
     }
 
-    private static ValueTask<Book> GetBookByIdAsync([FromServices] IMediator mediator, [FromRoute] int bookId, CancellationToken cancellationToken)
+    private static async ValueTask<BookResponse> GetBookByIdAsync([FromServices] IMediator mediator, [FromRoute] int bookId, CancellationToken cancellationToken)
     {
-        return mediator.SendAsync<GetBookQuery, Book>(new GetBookQuery()
+        return BookResponse.From(await mediator.SendAsync<GetBookQuery, Book>(new GetBookQuery()
         {
             BookId = bookId,
-        }, cancellationToken);
+        }, cancellationToken));
     }
 
-    private static ValueTask<Book[]> GetBooksByFilterAsync([FromServices] IMediator mediator, [FromQuery] int? limit, [FromQuery] int? offset, [FromQuery] string? freeText, CancellationToken cancellationToken)
+    private static async ValueTask<BookResponse[]> GetBooksByFilterAsync([FromServices] IMediator mediator, [FromQuery] int? limit, [FromQuery] int? offset, [FromQuery] string? freeText, CancellationToken cancellationToken)
     {
-        return mediator.SendAsync<GetBooksByFilterQuery, Book[]>(new GetBooksByFilterQuery()
+        return (await mediator.SendAsync<GetBooksByFilterQuery, Book[]>(new GetBooksByFilterQuery()
         {
             Limit = limit,
             Offset = offset,
             FreeText = freeText
-        }, cancellationToken);
+        }, cancellationToken)).Select(BookResponse.From).ToArray();
     }
 
     internal static async ValueTask<IResult> CreateBookAsync([FromServices] IMediator mediator, [FromBody] CreateBookCommand command, CancellationToken cancellationToken)
     {
         var book = await mediator.SendAsync<CreateBookCommand, Book>(command, cancellationToken);
-        return TypedResults.Created($"/{ApiUrl}/{Version}/{Tag}/{book.BookId}", book);
+        return TypedResults.Created($"/{ApiUrl}/{Version}/{Tag}/{book.BookId}", BookResponse.From(book));
     }
 
     private static async ValueTask<IResult> UpdateBookAsync([FromServices] IMediator mediator, [FromRoute] int bookId, [FromBody] UpdateBookPayload payload, CancellationToken cancellationToken)
     {
         var book = await mediator.SendAsync<UpdateBookCommand, Book>(payload.CreateCommand(bookId), cancellationToken);
-        return TypedResults.Ok(book);
+        return TypedResults.Ok(BookResponse.From(book));
     }
 
     private static async ValueTask<IResult> UnpublishBookAsync([FromServices] IMediator mediator, [FromRoute] int bookId, CancellationToken cancellationToken)

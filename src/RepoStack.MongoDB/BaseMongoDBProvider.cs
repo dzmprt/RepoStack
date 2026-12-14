@@ -50,10 +50,19 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
-        var values = await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
-            .ToListAsync(cancellationToken);
-        return ApplyPagination(values.Distinct(), specQuery.Limit, specQuery.Offset)
-            .ToArray();
+        var page = new DistinctPage<TEntity>(specQuery.Limit, specQuery.Offset, projection: false);
+        var source = MongoQuerySemantics.Normalize(StablePage(specQuery).ApplyWithoutPagination(CreateQueryable()));
+        using var cursor = await source.ToCursorAsync(cancellationToken);
+        while (await cursor.MoveNextAsync(cancellationToken))
+        {
+            foreach (var value in cursor.Current)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (page.Add(value))
+                    return page.ToArray();
+            }
+        }
+        return page.ToArray();
     }
 
     public virtual async ValueTask<TResult[]> ToArrayAsync<TResult>(
@@ -69,10 +78,21 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
-        var values = await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
-            .ToListAsync(cancellationToken);
-        return ApplyPagination(values.Distinct(), specQuery.Limit, specQuery.Offset)
-            .ToArray();
+        ArgumentNullException.ThrowIfNull(specQuery.Selector);
+        var page = new DistinctPage<TResult>(specQuery.Limit, specQuery.Offset,
+            projection: typeof(TResult) != typeof(TEntity) || specQuery.Selector.Body is MemberInitExpression or NewExpression);
+        var source = MongoQuerySemantics.Normalize(StablePage(specQuery).ApplyWithoutPagination(CreateQueryable()));
+        using var cursor = await source.ToCursorAsync(cancellationToken);
+        while (await cursor.MoveNextAsync(cancellationToken))
+        {
+            foreach (var value in cursor.Current)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (page.Add(value))
+                    return page.ToArray();
+            }
+        }
+        return page.ToArray();
     }
 
     public virtual async ValueTask<TEntity?> FirstOrDefaultAsync(
@@ -80,7 +100,7 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
-        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyForFirst(CreateQueryable(), KeySelectors(required: false)))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -89,7 +109,7 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
-        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyForFirst(CreateQueryable(), KeySelectors(required: false)))
             .FirstAsync(cancellationToken);
     }
 
@@ -120,17 +140,17 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         FirstAsync(new Query<TEntity>(predicate, orderings), cancellationToken);
 
     public virtual async ValueTask<TEntity?> FirstOrDefaultAsync(CancellationToken cancellationToken) =>
-        await CreateQueryable().FirstOrDefaultAsync(cancellationToken);
+        await FirstOrDefaultAsync(new Query<TEntity>(), cancellationToken);
 
     public virtual async ValueTask<TEntity> FirstAsync(CancellationToken cancellationToken) =>
-        await CreateQueryable().FirstAsync(cancellationToken);
+        await FirstAsync(new Query<TEntity>(), cancellationToken);
 
     public virtual async ValueTask<TResult?> FirstOrDefaultAsync<TResult>(
         IQuery<TEntity, TResult> specQuery,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
-        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyForFirst(CreateQueryable(), KeySelectors(required: false)))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -139,7 +159,7 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
-        return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
+        return await MongoQuerySemantics.Normalize(specQuery.ApplyForFirst(CreateQueryable(), KeySelectors(required: false)))
             .FirstAsync(cancellationToken);
     }
 
@@ -173,6 +193,7 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
+        ArgumentNullException.ThrowIfNull(specQuery.Selector);
         return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
             .SingleOrDefaultAsync(cancellationToken);
     }
@@ -199,6 +220,7 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
+        ArgumentNullException.ThrowIfNull(specQuery.Selector);
         return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
             .SingleAsync(cancellationToken);
     }
@@ -210,7 +232,7 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         ArgumentNullException.ThrowIfNull(specQuery);
         var query = IsCustomQuery(specQuery)
             ? MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
-            : CreateQueryWithoutPagination(specQuery);
+            : CreateCountQuery(specQuery.Predicate);
         return await query.LongCountAsync(cancellationToken);
     }
 
@@ -227,14 +249,14 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specQuery);
+        ArgumentNullException.ThrowIfNull(specQuery.Selector);
         if (IsCustomQuery(specQuery))
         {
             return await MongoQuerySemantics.Normalize(specQuery.ApplyWithoutPagination(CreateQueryable()))
                 .LongCountAsync(cancellationToken);
         }
 
-        return await CreateQueryWithoutPagination(
-                new Query<TEntity>(specQuery.Predicate))
+        return await CreateCountQuery(specQuery.Predicate)
             .LongCountAsync(cancellationToken);
     }
 
@@ -326,11 +348,52 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
             : Collection.AsQueryable(session);
     }
 
-    private IQueryable<TEntity> CreateQuery(IQuery<TEntity> query) =>
-        MongoQuerySemantics.Normalize(query.ApplyQuery(CreateQueryable()));
+    private IQuery<TEntity> StablePage(IQuery<TEntity> query)
+    {
+        if ((!query.Limit.HasValue && !query.Offset.HasValue) ||
+            !QueryExecutionExtensions.UsesDefaultApplication<IQuery<TEntity>, Query<TEntity>>(query))
+            return query;
 
-    private IQueryable<TEntity> CreateQueryWithoutPagination(IQuery<TEntity> query) =>
-        CreateQuery(new Query<TEntity>(query.Predicate));
+        var orders = QueryPaging.Stable(query.Orderings, KeySelectors());
+        return ReferenceEquals(orders, query.Orderings)
+            ? query
+            : new Query<TEntity>(query.Predicate, orders, query.Limit, query.Offset);
+    }
+
+    private IQuery<TEntity, TResult> StablePage<TResult>(IQuery<TEntity, TResult> query)
+    {
+        if ((!query.Limit.HasValue && !query.Offset.HasValue) ||
+            !QueryExecutionExtensions.UsesDefaultApplication<IQuery<TEntity, TResult>, Query<TEntity, TResult>>(query))
+            return query;
+
+        var orders = QueryPaging.Stable(query.Orderings, KeySelectors());
+        return ReferenceEquals(orders, query.Orderings)
+            ? query
+            : new Query<TEntity, TResult>(query.Predicate, query.Selector, orders, query.Limit, query.Offset);
+    }
+
+    private static readonly Lazy<LambdaExpression[]> IdSelectors = new(() =>
+    {
+        var id = global::MongoDB.Bson.Serialization.BsonClassMap.LookupClassMap(typeof(TEntity)).IdMemberMap;
+        if (id is null)
+            return [];
+        var row = Expression.Parameter(typeof(TEntity), "row");
+        return [Expression.Lambda(Expression.MakeMemberAccess(row, id.MemberInfo), row)];
+    });
+
+    private static LambdaExpression[] KeySelectors(bool required = true)
+    {
+        var keys = IdSelectors.Value;
+        if (required && keys.Length == 0)
+            throw new NotSupportedException("Paged MongoDB queries require a mapped _id.");
+        return keys;
+    }
+
+    private IQueryable<TEntity> CreateQuery(IQuery<TEntity> query) =>
+        MongoQuerySemantics.Normalize(StablePage(query).ApplyQuery(CreateQueryable()));
+
+    private IQueryable<TEntity> CreateCountQuery(Expression<Func<TEntity, bool>>? predicate) =>
+        MongoQuerySemantics.Normalize(QueryState<TEntity>.ApplyOrdered(CreateQueryable(), predicate, []));
 
     private IQueryable<TResult> CreateQuery<TResult>(IQuery<TEntity, TResult> query)
     {
@@ -339,27 +402,14 @@ public class BaseMongoDBProvider<TEntity> : IProvider<TEntity> where TEntity : c
             throw new ArgumentNullException(nameof(query.Selector));
         }
 
-        return MongoQuerySemantics.Normalize(query.ApplyQuery(CreateQueryable()));
+        return MongoQuerySemantics.Normalize(StablePage(query).ApplyQuery(CreateQueryable()));
     }
 
     private static bool IsCustomQuery(IQuery<TEntity> query) =>
-        query.GetType() != typeof(Query<TEntity>);
+        !QueryExecutionExtensions.UsesDefaultApplication<IQuery<TEntity>, Query<TEntity>>(query);
 
     private static bool IsCustomQuery<TResult>(IQuery<TEntity, TResult> query) =>
-        query.GetType() != typeof(Query<TEntity, TResult>);
-
-    private static IEnumerable<TResult> ApplyPagination<TResult>(
-        IEnumerable<TResult> values,
-        int? limit,
-        int? offset)
-    {
-        if (offset.HasValue)
-        {
-            values = values.Skip(offset.Value);
-        }
-
-        return limit.HasValue ? values.Take(limit.Value) : values;
-    }
+        !QueryExecutionExtensions.UsesDefaultApplication<IQuery<TEntity, TResult>, Query<TEntity, TResult>>(query);
 
     private async ValueTask<T?> AggregateAsync<T>(
         Expression<Func<TEntity, T>> selector,

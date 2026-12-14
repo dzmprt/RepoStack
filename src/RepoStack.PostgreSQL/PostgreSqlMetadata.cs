@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
 
@@ -6,38 +5,48 @@ namespace RepoStack.PostgreSQL;
 
 internal sealed class PostgreSqlMetadata<TEntity> where TEntity : class
 {
-    public PostgreSqlMetadata(PostgreSqlOptions options)
+    private static readonly TableAttribute? Table = typeof(TEntity).GetCustomAttribute<TableAttribute>();
+    private static PostgreSqlMetadata<TEntity>? lastMapping;
+
+    internal static PostgreSqlMetadata<TEntity> Resolve(PostgreSqlOptions options)
     {
-        ArgumentNullException.ThrowIfNull(options);
+        // Resolvers may depend on the current tenant. Only reuse conventional columns,
+        // and compare resolved names on every call. Keep at most one mapping per type.
+        var schema = Table?.Schema ?? options.SchemaNameResolver(typeof(TEntity));
+        var table = Table?.Name ?? options.TableNameResolver(typeof(TEntity));
+        if (options.ColumnNameResolver != PostgreSqlOptions.DefaultColumnName)
+            return new(options, schema, table);
 
+        var cached = Volatile.Read(ref lastMapping);
+        if (cached is not null && cached.SchemaName == schema && cached.TableName == table)
+            return cached;
+        var mapping = new PostgreSqlMetadata<TEntity>(options, schema, table);
+        Volatile.Write(ref lastMapping, mapping);
+        return mapping;
+    }
+
+    public PostgreSqlMetadata(PostgreSqlOptions options)
+        : this(options, Table?.Schema ?? options.SchemaNameResolver(typeof(TEntity)),
+            Table?.Name ?? options.TableNameResolver(typeof(TEntity))) { }
+
+    private PostgreSqlMetadata(PostgreSqlOptions options, string? schema, string table)
+    {
         var type = typeof(TEntity);
-        var tableAttribute = type.GetCustomAttribute<TableAttribute>();
-        SchemaName = tableAttribute?.Schema ?? options.SchemaNameResolver(type);
-        TableName = tableAttribute?.Name ?? options.TableNameResolver(type);
-
+        SchemaName = schema;
+        TableName = table;
         if (string.IsNullOrWhiteSpace(TableName))
         {
             throw new InvalidOperationException($"The PostgreSQL table name for {type.FullName} is empty.");
         }
 
-        var mappedProperties = type
-            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
-            .Where(property =>
-                property.GetMethod is not null &&
-                property.SetMethod is not null &&
-                property.GetIndexParameters().Length == 0 &&
-                property.GetCustomAttribute<NotMappedAttribute>() is null)
-            .ToArray();
-        var explicitKeys = mappedProperties.Where(property => property.IsDefined(typeof(KeyAttribute))).ToHashSet();
-        Properties = mappedProperties
-            .Select(property => new PostgreSqlProperty(
-                property,
-                property.GetCustomAttribute<ColumnAttribute>()?.Name ?? options.ColumnNameResolver(property),
-                explicitKeys.Count > 0 ? explicitKeys.Contains(property) : IsConventionKey(property, type),
-                IsGenerated(property),
-                IsIdentity(property)))
+        Properties = RelationalMapping<TEntity>.Properties
+            .Select(item => new PostgreSqlProperty(
+                item.Property,
+                item.ColumnName ?? options.ColumnNameResolver(item.Property),
+                item.IsKey, item.IsGenerated, item.IsKey && item.IsIdentity))
             .ToArray();
 
+        SelectColumns = string.Join(", ", Properties.Select(property => property.QuotedColumnName));
         KeyProperties = Properties.Where(property => property.IsKey).ToArray();
         if (KeyProperties.Count == 0)
         {
@@ -50,6 +59,7 @@ internal sealed class PostgreSqlMetadata<TEntity> where TEntity : class
             : $"{PostgreSqlNaming.QuoteIdentifier(SchemaName)}.{PostgreSqlNaming.QuoteIdentifier(TableName)}";
     }
 
+    internal string SelectColumns { get; }
     public string? SchemaName { get; }
 
     public string TableName { get; }
@@ -62,34 +72,14 @@ internal sealed class PostgreSqlMetadata<TEntity> where TEntity : class
 
     public PostgreSqlProperty GetProperty(MemberInfo member)
     {
-        var property = Properties.FirstOrDefault(candidate => candidate.Property == member);
-        if (property is null)
+        for (var i = 0; i < Properties.Count; i++)
         {
-            throw new NotSupportedException(
-                $"Member '{member.Name}' on '{typeof(TEntity).Name}' is not a mapped PostgreSQL column.");
+            if (Properties[i].Property == member)
+                return Properties[i];
         }
-
-        return property;
+        throw new NotSupportedException(
+            $"Member '{member.Name}' on '{typeof(TEntity).Name}' is not a mapped PostgreSQL column.");
     }
-
-    private static bool IsConventionKey(PropertyInfo property, Type entityType) =>
-        property.Name.Equals("Id", StringComparison.OrdinalIgnoreCase) ||
-        property.Name.Equals($"{entityType.Name}Id", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsGenerated(PropertyInfo property)
-    {
-        var attribute = property.GetCustomAttribute<DatabaseGeneratedAttribute>();
-        if (attribute is not null)
-        {
-            return attribute.DatabaseGeneratedOption != DatabaseGeneratedOption.None;
-        }
-
-        return false;
-    }
-
-    private static bool IsIdentity(PropertyInfo property) =>
-        property.GetCustomAttribute<DatabaseGeneratedAttribute>()
-            ?.DatabaseGeneratedOption == DatabaseGeneratedOption.Identity;
 }
 
 internal sealed record PostgreSqlProperty(

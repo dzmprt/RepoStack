@@ -13,6 +13,11 @@ public class DatabaseTransactionBehavior<TRequest, TResponse>(ITransactionManage
         IRequestHandlerNext<TRequest, TResponse> next,
         CancellationToken cancellationToken)
     {
+        if (transactionManager.IsTransactionStarted)
+        {
+            return await next.InvokeAsync(request, cancellationToken);
+        }
+
         try
         {
             var result = await next.InvokeAsync(request, cancellationToken);

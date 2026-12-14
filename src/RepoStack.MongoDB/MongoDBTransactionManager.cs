@@ -13,6 +13,7 @@ public sealed class MongoDBTransactionManager(IMongoClient client) : ITransactio
 
     public async ValueTask BeginTransactionIfNotExistsAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Session ??= await client.StartSessionAsync(cancellationToken: cancellationToken);
         if (!Session.IsInTransaction)
         {
@@ -22,6 +23,7 @@ public sealed class MongoDBTransactionManager(IMongoClient client) : ITransactio
 
     public async ValueTask CommitTransactionIfExistsAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (IsTransactionStarted)
         {
             await Session!.CommitTransactionAsync(cancellationToken);

@@ -13,7 +13,7 @@ internal sealed class GetAuthorsByFilterQueryValidator : AbstractValidator<GetAu
     /// </summary>
     public GetAuthorsByFilterQueryValidator()
     {
-        RuleFor(q => q.Limit).GreaterThan(0).When(q => q.Limit.HasValue);
+        RuleFor(q => q.Limit).InclusiveBetween(1, 100).When(q => q.Limit.HasValue);
         RuleFor(q => q.Offset).GreaterThanOrEqualTo(0).When(q => q.Offset.HasValue);
         RuleFor(q => q.FreeText).MaximumLength(Author.MaxNameLength);
     }

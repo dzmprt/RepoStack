@@ -11,6 +11,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/RepoStack.PureSpecExtension/RepoStack.PureSpecExtension.csproj" />
     <ProjectReference Include="../../src/RepoStack.EntityFrameworkCore/RepoStack.EntityFrameworkCore.csproj" />
   </ItemGroup>
 </Project>

@@ -29,6 +29,29 @@ public sealed class PureSpecExtensionTests
     }.AsQueryable();
 
     [Fact]
+    public void SingleOrderingAndProjectionOverloadsPreservePagingAndDirection()
+    {
+        var filter = new Specification<Item>(item => item.Id != 2);
+        var projection = new ItemProjection
+        {
+            Predicate = filter.Predicate,
+            Selector = item => new ItemDto(item.Name)
+        };
+        var order = new QueryOrder<Item, int>(item => item.Score, descending: true);
+
+        Assert.Equal([1, 3], filter.ToQuery(order, 2, 1).ApplyQuery(Items).Select(item => item.Id));
+        foreach (var query in new[]
+        {
+            projection.ToQuery(order, 2, 1),
+            projection.ToQuery([order], 2, 1),
+            projection.ToQuery(item => item.Score, descending: true, limit: 2, offset: 1)
+        })
+        {
+            Assert.Equal(["a", "c"], query.ApplyQuery(Items).Select(item => item.Name));
+        }
+    }
+
+    [Fact]
     public void ToQueryWithoutOrderingPreservesPredicate()
     {
         var specification = new Specification<Item>(item => item.Score > 1);

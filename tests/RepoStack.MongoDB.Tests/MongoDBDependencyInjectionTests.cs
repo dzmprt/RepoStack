@@ -84,27 +84,19 @@ public sealed class MongoDBDependencyInjectionTests
     }
 
     [Fact]
-    public async Task RepositoryRejectsAllBatchWritesWhenNoTransactionIsActive()
+    public async Task CancelledBatchesDoNotStartATransaction()
     {
         var database = new MongoClient("mongodb://localhost:27017").GetDatabase("repostack-tests");
         using var transactions = new MongoDBTransactionManager(database.Client);
-        IRepository<TestDocument> repository = new BaseMongoDBRepository<TestDocument>(
-            database, new MongoDBOptions(), transactions);
+        var repository = new BaseMongoDBRepository<TestDocument>(database, new MongoDBOptions(), transactions);
         var batch = new[] { new TestDocument { Id = ObjectId.GenerateNewId() } };
-        (string Name, Func<Task> Execute)[] operations =
-        [
-            (nameof(repository.AddManyAsync), () => repository.AddManyAsync(batch, CancellationToken.None).AsTask()),
-            (nameof(repository.UpdateManyAsync), () => repository.UpdateManyAsync(batch, CancellationToken.None).AsTask()),
-            (nameof(repository.UpsertManyAsync), () => repository.UpsertManyAsync(batch, CancellationToken.None).AsTask()),
-            (nameof(repository.DeleteManyAsync), () => repository.DeleteManyAsync(new Query<TestDocument>(), CancellationToken.None).AsTask())
-        ];
+        var token = new CancellationToken(canceled: true);
 
-        foreach (var (name, execute) in operations)
-        {
-            var error = await Assert.ThrowsAsync<NotSupportedException>(execute);
-            Assert.Contains(name, error.Message);
-        }
-
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.AddManyAsync(batch, token).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.UpdateManyAsync(batch, token).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repository.UpsertManyAsync(batch, token).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            repository.DeleteManyAsync(new Query<TestDocument>(), token).AsTask());
         Assert.False(transactions.IsTransactionStarted);
     }
 

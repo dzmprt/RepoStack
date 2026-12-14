@@ -89,7 +89,7 @@ internal sealed class SqlServerExpressionTranslator<TEntity> where TEntity : cla
             ConstantExpression constant => AddParameter(constant.Value),
             MethodCallExpression call => TranslateMethodCall(call),
             UnaryExpression conversion when IsTruncatingIntConversion(conversion) =>
-                $"CAST({TranslateExpression(conversion.Operand)} AS int)",
+                $"CAST({TranslateExpression(conversion.Operand)} AS {((Nullable.GetUnderlyingType(conversion.Type) ?? conversion.Type) == typeof(long) ? "bigint" : "int")})",
             UnaryExpression conversion when GetIntegralWideningType(conversion) is { } sqlType =>
                 $"CAST({TranslateExpression(conversion.Operand)} AS {sqlType})",
             UnaryExpression { NodeType: ExpressionType.Negate } unary
@@ -431,25 +431,16 @@ internal sealed class SqlServerExpressionTranslator<TEntity> where TEntity : cla
         }
     }
 
-    internal static Expression StripConvert(Expression expression)
-    {
-        while (expression is UnaryExpression
-               {
-                   NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.TypeAs
-               } unary && !IsTruncatingIntConversion(unary) && GetIntegralWideningType(unary) is null)
-        {
-            expression = unary.Operand;
-        }
-
-        return expression;
-    }
+    internal static Expression StripConvert(Expression expression) =>
+        QueryExpressionRewriter.StripTransparentConversions(expression);
 
     private static bool IsTruncatingIntConversion(UnaryExpression expression)
     {
         var source = Nullable.GetUnderlyingType(expression.Operand.Type) ?? expression.Operand.Type;
+        var target = Nullable.GetUnderlyingType(expression.Type) ?? expression.Type;
         return expression.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked &&
                (source == typeof(decimal) || source == typeof(double)) &&
-               (Nullable.GetUnderlyingType(expression.Type) ?? expression.Type) == typeof(int);
+               (target == typeof(int) || target == typeof(long));
     }
 
     private static string? GetIntegralWideningType(UnaryExpression expression)

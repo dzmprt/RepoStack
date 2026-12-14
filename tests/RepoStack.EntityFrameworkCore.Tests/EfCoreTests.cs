@@ -12,6 +12,8 @@ public sealed class EfCoreTests
         public int Id { get; set; }
         public string Name { get; set; } = null!;
         public int Score { get; set; }
+        [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+        public int Version { get; set; }
     }
 
     private sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbContext(options)
@@ -40,6 +42,106 @@ public sealed class EfCoreTests
                 builder.Property<int>("TenantId");
                 builder.HasKey("TenantId", nameof(ShadowItem.Code));
             });
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DetachedWriteRejectsStaleVersion(bool upsert)
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            context.ChangeTracker.Clear();
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(
+                context, new EntityFrameworkCoreTransactionManager(context));
+            var item = await repository.SingleAsync(x => x.Id == 1, default);
+            await context.Items.Where(x => x.Id == 1).ExecuteUpdateAsync(s =>
+                s.SetProperty(x => x.Version, 1).SetProperty(x => x.Name, "other"));
+            item.Name = "stale";
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+                (upsert ? repository.UpsertAsync(item, default) : repository.UpdateAsync(item, default)).AsTask());
+            Assert.Equal("other", (await context.Items.AsNoTracking().SingleAsync(x => x.Id == 1)).Name);
+        }
+    }
+
+    [Fact]
+    public async Task DistinctEntitiesRespectStableOrderingAndPaging()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var provider = new BaseEntityFrameworkCoreProvider<Item>(context);
+            var all = await provider.DistinctAsync(new Query<Item>(), default);
+            Assert.Equal([1, 2, 3], all.Select(row => row.Id).Order());
+            var query = new Query<Item>(orderings: [new QueryOrder<Item, int>(row => row.Score, true)],
+                limit: 1, offset: 1);
+            Assert.Equal(2, Assert.Single(await provider.DistinctAsync(query, default)).Id);
+            Assert.Equal(1, (await provider.FirstAsync(default(CancellationToken))).Id);
+            Assert.Equal(3, (await provider.FirstAsync(null, query.Orderings.ToArray(), 1, 1, default)).Id);
+            Assert.Equal(2, (await provider.FirstAsync(row => row.Id > 1, default)).Id);
+            Assert.Null(await provider.FirstOrDefaultAsync(row => row.Score < 0, default));
+            Assert.Null(await provider.SingleOrDefaultAsync(row => row.Score < 0, default));
+            Assert.Equal(3L, await provider.MaxAsync(row => (long)row.Score, default));
+            Assert.Equal("two", await provider.MaxAsync(row => row.Name, default));
+        }
+    }
+
+    [Fact]
+    public async Task SqliteTranslatesBooleanAndIntegerExclusiveOr()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var provider = new BaseEntityFrameworkCoreProvider<Item>(context);
+            var query = new Query<Item, int>(row => (row.Score > 1) ^ (row.Id == 3), row => row.Score ^ 3);
+            Assert.Equal(1, Assert.Single(await provider.ToArrayAsync(query, default)));
+        }
+    }
+
+    [Fact]
+    public async Task GeneratedKeysDoNotImplyPersistenceAfterRollback()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var manager = new EntityFrameworkCoreTransactionManager(context);
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(context, manager);
+            await manager.BeginTransactionIfNotExistsAsync(default);
+            var rows = new[] { new Item { Name = "first" }, new Item { Name = "second" } };
+            Assert.Equal(2, await repository.UpsertManyAsync(rows, default));
+            Assert.NotEqual(rows[0].Id, rows[1].Id);
+            await manager.RollbackTransactionIfExistsAsync();
+            Assert.Equal(3, await repository.CountAsync(default));
+            Assert.Empty(context.ChangeTracker.Entries());
+        }
+    }
+
+    [Fact]
+    public async Task CancelDuringBatchSaveRollsBackEarlierWrites()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var manager = new EntityFrameworkCoreTransactionManager(context);
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(context, manager);
+            await manager.BeginTransactionIfNotExistsAsync(default);
+            await repository.AddAsync(new Item { Name = "prior" }, default);
+            using var cancellation = new CancellationTokenSource();
+            context.SavingChanges += (_, _) => cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                repository.UpdateManyAsync([new Item { Id = 1, Name = "first" },
+                    new Item { Id = 2, Name = "second" }], cancellation.Token).AsTask());
+            Assert.False(manager.IsTransactionStarted);
+            Assert.True(context.ChangeTracker.AutoDetectChangesEnabled);
+            Assert.Equal(3, await repository.CountAsync(default));
+            Assert.Equal("one", (await repository.SingleAsync(x => x.Id == 1, default)).Name);
         }
     }
 
@@ -132,6 +234,7 @@ public sealed class EfCoreTests
             new Item { Name = "two", Score = 2 },
             new Item { Name = "three", Score = 3 });
         context.SaveChanges();
+        context.ChangeTracker.Clear();
         return (connection, context);
     }
 
@@ -142,7 +245,6 @@ public sealed class EfCoreTests
         await using (connection)
         await using (context)
         {
-            context.ChangeTracker.Clear();
             var provider = new BaseEntityFrameworkCoreProvider<Item>(context);
 
             Assert.Equal(3, (await provider.ToArrayAsync(CancellationToken.None)).Length);
@@ -412,13 +514,13 @@ public sealed class EfCoreTests
     }
 
     [Fact]
-    public async Task ProviderExecutesSingleOperationsAndCanTrackEntities()
+    public async Task ProviderExecutesSingleOperationsWithoutTracking()
     {
         var (connection, context) = CreateContext();
         await using (connection)
         await using (context)
         {
-            var provider = new BaseEntityFrameworkCoreProvider<Item>(context, useAsNoTracing: false);
+            var provider = new BaseEntityFrameworkCoreProvider<Item>(context);
             var query = new Query<Item>(item => item.Score == 2);
             var projectedQuery = new Query<Item, string>(item => item.Score == 2, item => item.Name);
 
@@ -430,6 +532,7 @@ public sealed class EfCoreTests
             Assert.Equal("two", await provider.SingleAsync(projectedQuery, CancellationToken.None));
             await Assert.ThrowsAsync<InvalidOperationException>(() => provider.SingleAsync(CancellationToken.None).AsTask());
 
+            Assert.Empty(context.ChangeTracker.Entries());
             context.Items.RemoveRange(context.Items);
             await context.SaveChangesAsync();
             context.Items.Add(new Item { Name = "only", Score = 5 });
@@ -437,11 +540,50 @@ public sealed class EfCoreTests
 
             Assert.Equal("only", (await provider.SingleOrDefaultAsync(CancellationToken.None))!.Name);
             Assert.Equal("only", (await provider.SingleAsync(CancellationToken.None)).Name);
-            var noTrackingProvider = new BaseEntityFrameworkCoreProvider<Item>(context);
-            Assert.Equal("only", (await noTrackingProvider.SingleAsync(CancellationToken.None)).Name);
-            Assert.NotEmpty(context.ChangeTracker.Entries());
+            Assert.NotSame(context.Items.Local.Single(), await provider.SingleAsync(CancellationToken.None));
+            Assert.Single(context.ChangeTracker.Entries());
         }
 
+    }
+
+    private sealed class TrackingQuery : IQuery<Item>
+    {
+        public System.Linq.Expressions.Expression<Func<Item, bool>>? Predicate => null;
+        public int? Limit => null;
+        public int? Offset => null;
+        public IReadOnlyList<IQueryOrder<Item>> Orderings => [];
+
+        public IQueryable<Item> ApplyQuery(IQueryable<Item> source) =>
+            source.AsTracking().Where(item => item.Id == 1);
+    }
+
+    [Fact]
+    public async Task RepositoryNeverPersistsImplicitChangesToQueryResults()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(
+                context, new EntityFrameworkCoreTransactionManager(context));
+            var item = await repository.SingleAsync(new TrackingQuery(), CancellationToken.None);
+            item.Name = "unsaved";
+            var projected = await repository.SingleAsync(
+                new Query<Item, Item>(row => row.Id == 1, row => row), CancellationToken.None);
+            Assert.NotSame(item, projected);
+            Assert.Equal("one", projected.Name);
+            Assert.Empty(context.ChangeTracker.Entries());
+
+            var added = new Item { Name = "four" };
+            await repository.AddAsync(added, CancellationToken.None);
+            Assert.True(added.Id > 0);
+            added.Name = "also unsaved";
+            await repository.UpsertAsync(new Item { Name = "five" }, CancellationToken.None);
+
+            Assert.Equal("one", (await repository.SingleAsync(row => row.Id == 1, CancellationToken.None)).Name);
+            Assert.Equal("four", (await repository.SingleAsync(row => row.Id == added.Id, CancellationToken.None)).Name);
+            Assert.Empty(context.ChangeTracker.Entries());
+        }
     }
 
     [Fact]
@@ -460,11 +602,13 @@ public sealed class EfCoreTests
             };
 
             await repository.AddManyAsync(added, CancellationToken.None);
+            Assert.Empty(context.ChangeTracker.Entries());
             Assert.Equal(5, await repository.CountAsync(CancellationToken.None));
 
             added[0].Name = "updated-four";
             added[1].Name = "updated-five";
             Assert.Equal(2, await repository.UpdateManyAsync(added, CancellationToken.None));
+            Assert.Empty(context.ChangeTracker.Entries());
             Assert.Equal(new[] { "updated-four", "updated-five" }, await repository.ToArrayAsync(
                 new Query<Item, string>(item => item.Score > 3, item => item.Name,
                     new[] { new QueryOrder<Item, int>(item => item.Score) }), CancellationToken.None));
@@ -513,7 +657,7 @@ public sealed class EfCoreTests
             var repository = new BaseEntityFrameworkCoreRepository<Item>(
                 context,
                 new EntityFrameworkCoreTransactionManager(context));
-            var tracked = await repository.SingleAsync(
+            var tracked = await context.Items.SingleAsync(
                 item => item.Id == 1,
                 CancellationToken.None);
 
@@ -542,8 +686,8 @@ public sealed class EfCoreTests
         {
             var repository = new BaseEntityFrameworkCoreRepository<Item>(
                 context, new EntityFrameworkCoreTransactionManager(context));
-            var tracked = await repository.SingleAsync(item => item.Id == 1, CancellationToken.None);
-            var unrelated = await repository.SingleAsync(item => item.Id == 2, CancellationToken.None);
+            var tracked = await context.Items.SingleAsync(item => item.Id == 1, CancellationToken.None);
+            var unrelated = await context.Items.SingleAsync(item => item.Id == 2, CancellationToken.None);
             var name = tracked.Name.ToUpperInvariant();
 
             var deleted = await repository.DeleteManyAsync(
@@ -566,7 +710,7 @@ public sealed class EfCoreTests
             var repository = new BaseEntityFrameworkCoreRepository<Item>(
                 context,
                 new EntityFrameworkCoreTransactionManager(context));
-            var changed = await repository.SingleAsync(
+            var changed = await context.Items.SingleAsync(
                 item => item.Id == 1,
                 CancellationToken.None);
             changed.Name = "must-not-leak";
@@ -607,7 +751,7 @@ public sealed class EfCoreTests
             var repository = new BaseEntityFrameworkCoreRepository<Item>(
                 context,
                 new EntityFrameworkCoreTransactionManager(context));
-            var changed = await repository.SingleAsync(
+            var changed = await context.Items.SingleAsync(
                 item => item.Id == 1,
                 CancellationToken.None);
             changed.Name = "pending-caller-change";
@@ -620,6 +764,48 @@ public sealed class EfCoreTests
 
             Assert.Equal(EntityState.Modified, context.Entry(changed).State);
             Assert.Equal("pending-caller-change", changed.Name);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateAndUpsertCountsExcludeUnrelatedPendingChanges()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(
+                context, new EntityFrameworkCoreTransactionManager(context));
+            var other = await context.Items.SingleAsync(item => item.Id == 3);
+            var target = new Item { Id = 1, Name = "one", Score = 1 };
+
+            other.Score++;
+            Assert.Equal(0, await repository.UpdateAsync(target, CancellationToken.None));
+            other.Score++;
+            Assert.Equal(0, await repository.UpsertAsync(target, CancellationToken.None));
+            other.Score++;
+            target.Score++;
+            Assert.Equal(1, await repository.UpdateManyAsync([target], CancellationToken.None));
+            other.Score++;
+            Assert.Equal(1, await repository.UpsertManyAsync([target, new Item { Name = "new" }], CancellationToken.None));
+            context.ChangeTracker.Clear();
+            Assert.Equal(7, (await context.Items.SingleAsync(item => item.Id == 3)).Score);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateRejectsAnAttachedEntityMissingFromTheDatabase()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(
+                context, new EntityFrameworkCoreTransactionManager(context));
+            var missing = new Item { Id = 999, Name = "missing" };
+            context.Attach(missing);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repository.UpdateAsync(missing, CancellationToken.None).AsTask());
         }
     }
 
@@ -647,9 +833,7 @@ public sealed class EfCoreTests
                 (await provider.SingleAsync(
                     item => item.Id == 1,
                     CancellationToken.None)).Name);
-            Assert.DoesNotContain(
-                context.ChangeTracker.Entries<Item>(),
-                entry => ReferenceEquals(entry.Entity, detached));
+            Assert.Empty(context.ChangeTracker.Entries());
         }
     }
 
@@ -686,9 +870,32 @@ public sealed class EfCoreTests
             Assert.Equal(0, await repository.UpsertAsync(detached, CancellationToken.None));
             detached.Score = 10;
             Assert.Equal(1, await repository.UpsertAsync(detached, CancellationToken.None));
-            Assert.DoesNotContain(
-                context.ChangeTracker.Entries<Item>(),
-                entry => ReferenceEquals(entry.Entity, detached));
+            Assert.Empty(context.ChangeTracker.Entries());
+        }
+    }
+
+    [Fact]
+    public async Task RepositoryDeletesDetachedRowUsingItsShadowCompositeKey()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            foreach (var tenant in new[] { 0, 7 })
+            {
+                var item = new ShadowItem { Code = "one", Name = $"tenant-{tenant}" };
+                context.Entry(item).Property("TenantId").CurrentValue = tenant;
+                context.Add(item);
+            }
+
+            await context.SaveChangesAsync();
+            context.ChangeTracker.Clear();
+            var repository = new BaseEntityFrameworkCoreRepository<ShadowItem>(
+                context, new EntityFrameworkCoreTransactionManager(context));
+
+            Assert.Equal(1, await repository.DeleteAsync(row => row.Name == "tenant-7", CancellationToken.None));
+            Assert.Equal("tenant-0", (await repository.SingleAsync(CancellationToken.None)).Name);
+            Assert.Empty(context.ChangeTracker.Entries());
         }
     }
 
@@ -881,6 +1088,78 @@ public sealed class EfCoreTests
     }
 
     [Fact]
+    public async Task CancellationDuringSaveRollsBackEarlierWrites()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var manager = new EntityFrameworkCoreTransactionManager(context);
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(context, manager);
+            await manager.BeginTransactionIfNotExistsAsync(CancellationToken.None);
+            await repository.AddAsync(new Item { Name = "pending" }, CancellationToken.None);
+
+            using var cancellation = new CancellationTokenSource();
+            context.SavingChanges += (_, _) => cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                repository.UpsertAsync(new Item { Name = "cancelled" }, cancellation.Token).AsTask());
+
+            Assert.False(manager.IsTransactionStarted);
+            Assert.Empty(context.ChangeTracker.Entries());
+            Assert.Equal(3, await context.Items.CountAsync());
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedBatchAbortsTheOuterTransactionRegardlessOfSavepoints(bool useSavepoints)
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            context.Database.AutoSavepointsEnabled = useSavepoints;
+            var manager = new EntityFrameworkCoreTransactionManager(context);
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(context, manager);
+            await manager.BeginTransactionIfNotExistsAsync(CancellationToken.None);
+            await repository.AddAsync(new Item { Name = "pending" }, CancellationToken.None);
+
+            context.FailNextSave = true;
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repository.AddManyAsync([new Item { Name = "failed" }], CancellationToken.None).AsTask());
+
+            Assert.False(manager.IsTransactionStarted);
+            Assert.Empty(context.ChangeTracker.Entries());
+            Assert.Equal(3, await context.Items.CountAsync());
+        }
+    }
+
+    [Fact]
+    public async Task AutomaticBatchTransactionRemainsOpenOnSuccessAndRollsBackOnFailure()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var manager = new EntityFrameworkCoreTransactionManager(context);
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(
+                context, manager, new EntityFrameworkCoreOptions { StartTransactionsBeforeAnyModification = true });
+
+            await repository.AddManyAsync([new Item { Name = "pending" }], CancellationToken.None);
+            Assert.True(manager.IsTransactionStarted);
+            await manager.RollbackTransactionIfExistsAsync();
+            Assert.Equal(3, await context.Items.CountAsync());
+
+            context.FailNextSave = true;
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repository.AddManyAsync([new Item { Name = "failed" }], CancellationToken.None).AsTask());
+            Assert.False(manager.IsTransactionStarted);
+            Assert.Equal(3, await context.Items.CountAsync());
+        }
+    }
+
+    [Fact]
     public async Task RepositoryStartsTransactionWhenConfigured()
     {
         var (connection, context) = CreateContext();
@@ -1036,6 +1315,38 @@ public sealed class EfCoreTests
             Assert.Equal(1, await repository.DeleteAsync(new Query<Item>(x => x.Id == item.Id), CancellationToken.None));
             await manager.CommitTransactionIfExistsAsync(CancellationToken.None);
             Assert.Null(await repository.FirstOrDefaultAsync(new Query<Item>(x => x.Id == item.Id), CancellationToken.None));
+        }
+    }
+
+    [Fact]
+    public async Task DeleteManyWithNullPredicateRemovesAllEntities()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(
+                context, new EntityFrameworkCoreTransactionManager(context));
+
+            Assert.Equal(3, await repository.DeleteManyAsync(predicate: null, cancellationToken: CancellationToken.None));
+            Assert.False(await context.Items.AnyAsync());
+        }
+    }
+
+    [Fact]
+    public async Task DeleteWithNullPredicateRemovesTheOnlyRemainingEntity()
+    {
+        var (connection, context) = CreateContext();
+        await using (connection)
+        await using (context)
+        {
+            var repository = new BaseEntityFrameworkCoreRepository<Item>(
+                context, new EntityFrameworkCoreTransactionManager(context));
+
+            Assert.Equal(1, await repository.DeleteAsync(item => item.Score == 1, CancellationToken.None));
+            Assert.Equal(1, await repository.DeleteAsync(item => item.Score == 2, CancellationToken.None));
+            Assert.Equal(1, await repository.DeleteAsync(predicate: null, cancellationToken: CancellationToken.None));
+            Assert.False(await context.Items.AnyAsync());
         }
     }
 

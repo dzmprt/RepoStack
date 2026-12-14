@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/DistinctPageTests.cs" Link="DistinctPageTests.cs" />
     <ProjectReference Include="../../src/RepoStack.EntityFrameworkCore/RepoStack.EntityFrameworkCore.csproj" />
   </ItemGroup>
   <ItemGroup>

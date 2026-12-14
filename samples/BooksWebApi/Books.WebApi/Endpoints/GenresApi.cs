@@ -34,7 +34,7 @@ public static class GenresApi
             .WithTags(Tag)
             .WithName("Get all genres.")
             .WithGroupName(Version)
-            .Produces<Genre[]>();
+            .Produces<GenreResponse[]>();
 
         app.MapGet(GenreByNamePath, GetGenreByNameAsync)
             .WithTags(Tag)
@@ -50,7 +50,7 @@ public static class GenresApi
             .WithTags(Tag)
             .WithName("Create genre.")
             .WithGroupName(Version)
-            .Produces<Genre>();
+            .Produces<GenreResponse>(StatusCodes.Status201Created);
 
         app.MapDelete($"{ApiUrl}/{Version}/{Tag}", DeleteGenreAsync)
             .WithTags(Tag)
@@ -62,9 +62,9 @@ public static class GenresApi
         return app;
     }
 
-    private static ValueTask<Genre[]> GetAllGenresAsync([FromServices] IMediator mediator, CancellationToken cancellationToken)
+    private static async ValueTask<GenreResponse[]> GetAllGenresAsync([FromServices] IMediator mediator, CancellationToken cancellationToken)
     {
-        return mediator.SendAsync<GetGenresQuery, Genre[]>(new GetGenresQuery(), cancellationToken);
+        return (await mediator.SendAsync<GetGenresQuery, Genre[]>(new GetGenresQuery(), cancellationToken)).Select(GenreResponse.From).ToArray();
     }
 
     private static async ValueTask<Results<Ok<GenreResponse>, NotFound>> GetGenreByNameAsync(
@@ -74,13 +74,11 @@ public static class GenresApi
         return genre is null ? TypedResults.NotFound() : TypedResults.Ok(new GenreResponse(genre.GenreName));
     }
 
-    /// <summary>A genre identified by its stored name.</summary>
-    public sealed record GenreResponse(string GenreName);
 
     internal static async ValueTask<IResult> CreateGenreAsync([FromServices] IMediator mediator, [FromBody] CreateGenreCommand command, CancellationToken cancellationToken)
     {
         var genre = await mediator.SendAsync<CreateGenreCommand, Genre>(command, cancellationToken);
-        return TypedResults.Created($"{GenreByNamePath}?genreName={Uri.EscapeDataString(genre.GenreName)}", genre);
+        return TypedResults.Created($"{GenreByNamePath}?genreName={Uri.EscapeDataString(genre.GenreName)}", GenreResponse.From(genre));
     }
 
     private static async ValueTask<IResult> DeleteGenreAsync([FromServices] IMediator mediator, [FromQuery] string genreName, CancellationToken cancellationToken)
