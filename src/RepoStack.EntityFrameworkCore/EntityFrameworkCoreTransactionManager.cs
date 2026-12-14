@@ -16,6 +16,7 @@ public class EntityFrameworkCoreTransactionManager : ITransactionManager
 
     public async ValueTask BeginTransactionIfNotExistsAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (dbContext.Database.CurrentTransaction == null)
         {
             await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -24,6 +25,7 @@ public class EntityFrameworkCoreTransactionManager : ITransactionManager
 
     public async ValueTask CommitTransactionIfExistsAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (dbContext.Database.CurrentTransaction != null)
         {
             await dbContext.Database.CommitTransactionAsync(cancellationToken);

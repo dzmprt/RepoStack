@@ -78,6 +78,38 @@ public sealed class PostgreSqlExpressionTranslatorTests
         Assert.Equal("CAST(TRUNC(\"price\") AS integer)", projection.Sql);
     }
 
+    [Fact]
+    public void DeletePreservesTruncationAndRejectsUnsupportedNarrowing()
+    {
+        var builder = new PostgreSqlQueryBuilder<DecimalItem>(new PostgreSqlMetadata<DecimalItem>(new PostgreSqlOptions()));
+        var command = builder.BuildDelete(new Query<DecimalItem>(x => (long)x.Price != 1L));
+        Assert.Contains("AS bigint", command.Sql);
+        Assert.Throws<NotSupportedException>(() =>
+            builder.BuildDelete(new Query<DecimalItem>(x => (byte)x.Id == 1)));
+    }
+
+    [Fact]
+    public async Task CustomEvaluationRequiresOptInBeforeDatabaseAccess()
+    {
+        var provider = new BasePostgreSQLProvider<Item>(new PostgreSqlOptions(), null!);
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            provider.CountAsync(new ReimplementedQuery(), default).AsTask());
+    }
+
+    [Fact]
+    public void CompositeKeyBreaksPagingTies()
+    {
+        var builder = new PostgreSqlQueryBuilder<Composite>(new PostgreSqlMetadata<Composite>(new PostgreSqlOptions()));
+        var command = builder.BuildDelete(new Query<Composite>(limit: 2));
+        Assert.Contains("ORDER BY \"tenant\" ASC, \"code\" ASC", command.Sql);
+    }
+
+    private sealed class Composite
+    {
+        [Key] public int Tenant { get; set; }
+        [Key] public int Code { get; set; }
+    }
+
     private sealed class DecimalItem
     {
         public int Id { get; set; }
@@ -407,7 +439,7 @@ public sealed class PostgreSqlExpressionTranslatorTests
 
         Assert.Equal(
             "SELECT \"item_id\", UPPER(\"name\") FROM \"catalog\".\"items\"" +
-            " WHERE (\"score\" > @w0) ORDER BY \"score\" DESC LIMIT 20 OFFSET 5",
+            " WHERE (\"score\" > @w0) ORDER BY \"score\" DESC, \"item_id\" ASC LIMIT 20 OFFSET 5",
             command.Sql);
     }
 
@@ -433,7 +465,7 @@ public sealed class PostgreSqlExpressionTranslatorTests
 
         Assert.Equal(
             "SELECT \"name\" FROM \"catalog\".\"items\"" +
-            " WHERE (\"score\" > @w0) ORDER BY \"score\" DESC LIMIT 1",
+            " WHERE (\"score\" > @w0) ORDER BY \"score\" DESC, \"item_id\" ASC LIMIT 1",
             command.Sql);
         Assert.DoesNotContain("OFFSET", command.Sql);
         Assert.DoesNotContain("FROM (", command.Sql);

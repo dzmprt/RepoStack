@@ -12,6 +12,20 @@ internal sealed class MongoQuerySemantics : ExpressionVisitor
     internal static Expression<TDelegate> Normalize<TDelegate>(Expression<TDelegate> lambda) =>
         (Expression<TDelegate>)Instance.Visit(lambda);
 
+    protected override Expression VisitUnary(UnaryExpression node)
+    {
+        var conversion = (UnaryExpression)base.VisitUnary(node);
+        var source = conversion.Operand.Type;
+        if (conversion.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked &&
+            (source == typeof(decimal) || source == typeof(double)) &&
+            (conversion.Type == typeof(long) || conversion.Type == typeof(int)))
+        {
+            // A find filter can otherwise optimize away the cast and compare the raw decimal.
+            return conversion.Update(Expression.Call(typeof(Math), nameof(Math.Truncate), null, conversion.Operand));
+        }
+        return conversion;
+    }
+
     protected override Expression VisitBinary(BinaryExpression node)
     {
         var binary = (BinaryExpression)base.VisitBinary(node);

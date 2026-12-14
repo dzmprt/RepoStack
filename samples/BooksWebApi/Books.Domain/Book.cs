@@ -15,6 +15,17 @@ public class Book
     /// Book id.
     /// </summary>
     public int BookId { get; private set; }
+    public int AuthorId { get; private set; }
+    public string GenreName { get; private set; } = null!;
+
+    public static Book ForExistingReferences(string title, int authorId, string genreName)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(authorId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(genreName);
+        var book = new Book { AuthorId = authorId, GenreName = genreName };
+        book.SetTitle(title);
+        return book;
+    }
 
     /// <summary>
     /// Title.
@@ -62,6 +73,7 @@ public class Book
     public void SetGenre(Genre genre)
     {
         ArgumentNullException.ThrowIfNull(genre);
+        GenreName = genre.GenreName;
         Genre = genre;
     }
 
@@ -72,17 +84,13 @@ public class Book
     public void SetAuthor(Author author)
     {
         ArgumentNullException.ThrowIfNull(author);
+        AuthorId = author.AuthorId;
         Author = author;
     }
 
     public void Publish()
     {
         IsPublished = true;
-    }
-
-    public void Hide()
-    {
-        IsPublished = false;
     }
 
     /// <summary>

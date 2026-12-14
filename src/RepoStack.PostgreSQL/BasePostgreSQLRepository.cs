@@ -24,31 +24,58 @@ public class BasePostgreSQLRepository<TEntity> : BasePostgreSQLProvider<TEntity>
     public virtual async ValueTask AddAsync(TEntity entity, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        await BeginTransactionIfConfiguredAsync(cancellationToken);
-        await AddAsyncCore(entity, cancellationToken);
+        await ExecuteMutationAsync(async mutation =>
+        {
+            mutation.BeginWrite();
+            await AddAsyncCore(entity, cancellationToken);
+            return 1;
+        }, cancellationToken, requireTransaction: false);
     }
 
     public virtual async ValueTask AddManyAsync(
         TEntity[] entities,
         CancellationToken cancellationToken)
     {
-        ValidateBatch(entities, nameof(entities), "AddManyAsync");
-        await BeginTransactionIfConfiguredAsync(cancellationToken);
-        foreach (var entity in entities)
+        MutationTransaction.ValidateBatch(entities, nameof(entities), "AddManyAsync");
+        await ExecuteMutationAsync(async mutation =>
         {
-            await AddAsyncCore(entity, cancellationToken);
-        }
+            mutation.BeginWrite();
+            if (!Metadata.KeyProperties.Any(key => key.IsGenerated))
+            {
+                return await Session.ExecuteBatchAsync<TEntity>(
+                    entities.Select(BuildInsert), false, cancellationToken);
+            }
+
+            foreach (var entity in entities)
+            {
+                await AddAsyncCore(entity, cancellationToken);
+            }
+
+            return entities.Length;
+        }, cancellationToken);
     }
+
+    public virtual ValueTask<int> DeleteAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        CancellationToken cancellationToken) =>
+        DeleteAsync(new Query<TEntity>(predicate), cancellationToken);
 
     public virtual async ValueTask<int> DeleteAsync(
         IQuery<TEntity> specification,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specification);
-        var predicate = IsCustomQuery(specification) ? null : specification.Predicate;
-        var entity = await SingleAsync(specification, cancellationToken);
-        await BeginTransactionIfConfiguredAsync(cancellationToken);
-        return await DeleteEntityAsync(entity, cancellationToken, predicate);
+        return await ExecuteMutationAsync(async mutation =>
+        {
+            var custom = IsCustomQuery(specification);
+            var predicate = custom ? null : specification.Predicate;
+            var entity = custom
+                ? await SingleAsync(specification, cancellationToken)
+                : (await ReadEntitiesAsync(QueryBuilder.BuildDeleteSelection(predicate), cancellationToken)).Single();
+            mutation.BeginWrite();
+            var deleted = await DeleteEntityAsync(entity, cancellationToken, predicate);
+            return deleted == 1 ? 1 : throw MutationTransaction.MissingEntity<TEntity>();
+        }, cancellationToken);
     }
 
     private async ValueTask<int> DeleteEntityAsync(
@@ -61,27 +88,36 @@ public class BasePostgreSQLRepository<TEntity> : BasePostgreSQLProvider<TEntity>
         return await sqlCommand.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public virtual ValueTask<int> DeleteManyAsync(
+        Expression<Func<TEntity, bool>>? predicate,
+        CancellationToken cancellationToken) =>
+        DeleteManyAsync(new Query<TEntity>(predicate), cancellationToken);
+
     public virtual async ValueTask<int> DeleteManyAsync(
         IQuery<TEntity> specification,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(specification);
-        await BeginTransactionIfConfiguredAsync(cancellationToken);
-        if (IsCustomQuery(specification))
+        return await ExecuteMutationAsync(async mutation =>
         {
-            var affected = 0;
-            foreach (var entity in await ToArrayAsync(specification, cancellationToken))
+            if (IsCustomQuery(specification))
             {
-                affected += await DeleteEntityAsync(entity, cancellationToken);
+                var affected = 0;
+                foreach (var entity in await ToArrayAsync(specification, cancellationToken))
+                {
+                    mutation.BeginWrite();
+                    affected += await DeleteEntityAsync(entity, cancellationToken);
+                }
+
+                return affected;
             }
 
-            return affected;
-        }
-
-        await using var command = await Session.CreateCommandAsync(
-            QueryBuilder.BuildDelete(specification),
-            cancellationToken);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+            await using var command = await Session.CreateCommandAsync(
+                QueryBuilder.BuildDelete(specification),
+                cancellationToken);
+            mutation.BeginWrite();
+            return await command.ExecuteNonQueryAsync(cancellationToken);
+        }, cancellationToken);
     }
 
     public virtual async ValueTask<int> UpdateAsync(
@@ -89,65 +125,73 @@ public class BasePostgreSQLRepository<TEntity> : BasePostgreSQLProvider<TEntity>
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        await BeginTransactionIfConfiguredAsync(cancellationToken);
-        return await UpdateCoreAsync(entity, cancellationToken);
+        return await UpdateEntitiesAsync([entity], cancellationToken);
     }
 
     public virtual async ValueTask<int> UpdateManyAsync(
         TEntity[] entities,
         CancellationToken cancellationToken)
     {
-        ValidateBatch(entities, nameof(entities), "UpdateManyAsync");
-        return await UpdateBatch.ExecuteAsync(transactionManager, options.StartTransactionsBeforeAnyModification, async () =>
-        {
-            foreach (var entity in entities)
-            {
-                await using var command = await Session.CreateCommandAsync(
-                    QueryBuilder.BuildUpdateLock(entity), cancellationToken);
-                if (await command.ExecuteScalarAsync(cancellationToken) is null)
-                {
-                    throw UpdateBatch.MissingEntity<TEntity>();
-                }
-            }
-
-            var updatedCount = 0;
-            foreach (var entity in entities)
-            {
-                updatedCount += await UpdateCoreAsync(entity, cancellationToken);
-            }
-
-            return updatedCount;
-        }, cancellationToken);
+        MutationTransaction.ValidateBatch(entities, nameof(entities), "UpdateManyAsync");
+        RelationalMapping<TEntity>.ValidateKeys(entities, upsert: false);
+        return await UpdateEntitiesAsync(entities, cancellationToken);
     }
+
+    private ValueTask<int> UpdateEntitiesAsync(TEntity[] entities, CancellationToken cancellationToken) =>
+        ExecuteMutationAsync(async mutation =>
+        {
+            await Session.ExecuteBatchAsync<TEntity>(
+                entities.Select(QueryBuilder.BuildUpdateLock), true, cancellationToken);
+            mutation.BeginWrite();
+            return await Session.ExecuteBatchAsync<TEntity>(
+                entities.Select(BuildUpdate), false, cancellationToken);
+        }, cancellationToken);
 
     public virtual async ValueTask<int> UpsertAsync(
         TEntity entity,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        await BeginTransactionIfConfiguredAsync(cancellationToken);
-        return await UpsertCoreAsync(entity, cancellationToken);
+        return await ExecuteMutationAsync(mutation =>
+        {
+            mutation.BeginWrite();
+            return UpsertCoreAsync(entity, cancellationToken);
+        }, cancellationToken, requireTransaction: false);
     }
 
     public virtual async ValueTask<int> UpsertManyAsync(
         TEntity[] entities,
         CancellationToken cancellationToken)
     {
-        ValidateBatch(entities, nameof(entities), "UpsertManyAsync");
-
-        await BeginTransactionIfConfiguredAsync(cancellationToken);
-        var affected = 0;
-        foreach (var entity in entities)
+        MutationTransaction.ValidateBatch(entities, nameof(entities), "UpsertManyAsync");
+        RelationalMapping<TEntity>.ValidateKeys(entities, upsert: true);
+        return await ExecuteMutationAsync(async mutation =>
         {
-            affected += await UpsertCoreAsync(entity, cancellationToken);
-        }
+            mutation.BeginWrite();
+            if (!Metadata.KeyProperties.Any(key => key.IsGenerated))
+            {
+                return await Session.ExecuteBatchAsync<TEntity>(
+                    entities.Select(QueryBuilder.BuildUpsert), false, cancellationToken);
+            }
 
-        return affected;
+            var affected = 0;
+            foreach (var entity in entities)
+            {
+                affected += await UpsertCoreAsync(entity, cancellationToken);
+            }
+
+            return affected;
+        }, cancellationToken);
     }
 
-    private async ValueTask AddAsyncCore(
-        TEntity entity,
-        CancellationToken cancellationToken)
+    private ValueTask<int> ExecuteMutationAsync(
+        Func<MutationTransaction, ValueTask<int>> operation,
+        CancellationToken cancellationToken,
+        bool requireTransaction = true) =>
+        MutationTransaction.ExecuteAsync(transactionManager, options.StartTransactionsBeforeAnyModification,
+            requireTransaction, operation, cancellationToken);
+
+    private PostgreSqlCommand BuildInsert(TEntity entity)
     {
         var generatedKeys = Metadata.KeyProperties.Where(key => key.IsGenerated).ToArray();
         var properties = Metadata.Properties
@@ -159,7 +203,13 @@ public class BasePostgreSQLRepository<TEntity> : BasePostgreSQLProvider<TEntity>
         var returning = generatedKeys.Length == 0
             ? string.Empty
             : $" RETURNING {string.Join(", ", generatedKeys.Select(key => key.QuotedColumnName))}";
-        var command = CreateInsertCommand(properties, parameters, returning);
+        return CreateInsertCommand(properties, parameters, returning);
+    }
+
+    private async ValueTask AddAsyncCore(TEntity entity, CancellationToken cancellationToken)
+    {
+        var generatedKeys = Metadata.KeyProperties.Where(key => key.IsGenerated).ToArray();
+        var command = BuildInsert(entity);
 
         await using var sqlCommand = await Session.CreateCommandAsync(command, cancellationToken);
         if (generatedKeys.Length == 0)
@@ -182,16 +232,14 @@ public class BasePostgreSQLRepository<TEntity> : BasePostgreSQLProvider<TEntity>
         }
     }
 
-    private async ValueTask<int> UpdateCoreAsync(
-        TEntity entity,
-        CancellationToken cancellationToken)
+    private PostgreSqlCommand? BuildUpdate(TEntity entity)
     {
         var setProperties = Metadata.Properties
             .Where(property => !property.IsKey && !property.IsGenerated)
             .ToArray();
         if (setProperties.Length == 0)
         {
-            return 0;
+            return null;
         }
 
         var assignments = setProperties
@@ -211,7 +259,7 @@ public class BasePostgreSQLRepository<TEntity> : BasePostgreSQLProvider<TEntity>
         var parameters = assignments.Select(item => item.Parameter)
             .Concat(keys.Select(item => item.Parameter))
             .ToArray();
-        var command = new PostgreSqlCommand(
+        return new PostgreSqlCommand(
             $"UPDATE {Metadata.QuotedTableName} SET " +
             string.Join(", ", assignments.Select(item =>
                 $"{item.QuotedColumnName} = @{item.Parameter.Name}")) +
@@ -224,8 +272,6 @@ public class BasePostgreSQLRepository<TEntity> : BasePostgreSQLProvider<TEntity>
             ")",
             parameters);
 
-        await using var sqlCommand = await Session.CreateCommandAsync(command, cancellationToken);
-        return await sqlCommand.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private async ValueTask<int> UpsertCoreAsync(
@@ -277,35 +323,5 @@ public class BasePostgreSQLRepository<TEntity> : BasePostgreSQLProvider<TEntity>
         return new PostgreSqlCommand(
             $"INSERT INTO {Metadata.QuotedTableName} {values}{returning}",
             parameters);
-    }
-
-    private async ValueTask BeginTransactionIfConfiguredAsync(
-        CancellationToken cancellationToken)
-    {
-        if (options.StartTransactionsBeforeAnyModification)
-        {
-            await transactionManager.BeginTransactionIfNotExistsAsync(cancellationToken);
-        }
-    }
-
-    private static void ValidateBatch(
-        TEntity[] entities,
-        string parameterName,
-        string methodName)
-    {
-        ArgumentNullException.ThrowIfNull(entities, parameterName);
-        if (entities.Length == 0)
-        {
-            throw new ArgumentException(
-                $"{methodName} requires at least one entity.",
-                parameterName);
-        }
-
-        if (entities.Any(entity => entity is null))
-        {
-            throw new ArgumentException(
-                $"{methodName} cannot contain null elements.",
-                parameterName);
-        }
     }
 }

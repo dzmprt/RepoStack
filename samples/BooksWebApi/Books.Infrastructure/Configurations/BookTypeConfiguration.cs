@@ -15,11 +15,12 @@ public class BookTypeConfiguration : IEntityTypeConfiguration<Book>
     {
         builder.HasKey(e => e.BookId);
         builder.Property(e => e.Title).IsRequired().HasMaxLength(Book.MaxTitleLength);
+        builder.HasOne(e => e.Author).WithMany().HasForeignKey(e => e.AuthorId);
         builder.Navigation(e => e.Author).IsRequired().AutoInclude();
         builder.Navigation(e => e.Genre).IsRequired().AutoInclude();
         builder.HasOne(e => e.Genre)
             .WithMany()
-            .HasForeignKey("GenreName")
+            .HasForeignKey(e => e.GenreName)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

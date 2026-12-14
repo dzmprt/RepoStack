@@ -12,8 +12,7 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
         this.metadata = metadata;
     }
 
-    public string SelectColumns =>
-        string.Join(", ", metadata.Properties.Select(property => property.QuotedColumnName));
+    public string SelectColumns => metadata.SelectColumns;
 
     public PostgreSqlCommand Build<TResult>(
         IQuery<TEntity, TResult> query,
@@ -62,6 +61,14 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
             $"WHERE {string.Join(" AND ", keys.Select(key =>
                 $"delete_target.{key.QuotedColumnName} = matched.{key.QuotedColumnName}"))}",
             matches.Parameters);
+    }
+
+    public PostgreSqlCommand BuildDeleteSelection(Expression<Func<TEntity, bool>>? predicate)
+    {
+        var where = TranslatePredicate(predicate, "w");
+        return new PostgreSqlCommand(
+            $"SELECT {SelectColumns} FROM {metadata.QuotedTableName}{where.Sql} LIMIT 2 FOR UPDATE",
+            where.Parameters);
     }
 
     public PostgreSqlCommand BuildDeleteEntity(TEntity entity, Expression<Func<TEntity, bool>>? predicate)
@@ -191,7 +198,7 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
 
     public PostgreSqlCommand BuildDistinct(IQuery<TEntity> query)
     {
-        if (query.Orderings.Count == 0)
+        if (query.Orderings.Count == 0 && !query.Limit.HasValue && !query.Offset.HasValue)
         {
             var source = BuildCore(
                 query.Predicate,
@@ -200,10 +207,7 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
                 null,
                 SelectColumns,
                 []);
-            var distinct = BuildDistinct(source);
-            return new PostgreSqlCommand(
-                distinct.Sql + TranslatePagination(query.Limit, query.Offset),
-                distinct.Parameters);
+            return BuildDistinct(source);
         }
 
         var projectedQuery = new Query<TEntity, TEntity>(
@@ -217,7 +221,7 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
         PostgreSqlProjection<TEntity, TResult> projection,
         IQuery<TEntity, TResult> query)
     {
-        if (query.Orderings.Count == 0)
+        if (query.Orderings.Count == 0 && !query.Limit.HasValue && !query.Offset.HasValue)
         {
             var source = BuildCore(
                 query.Predicate,
@@ -226,14 +230,11 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
                 null,
                 projection.Sql,
                 projection.Parameters);
-            var distinct = BuildDistinct(source);
-            return new PostgreSqlCommand(
-                distinct.Sql + TranslatePagination(query.Limit, query.Offset),
-                distinct.Parameters);
+            return BuildDistinct(source);
         }
 
         var where = TranslatePredicate(query.Predicate, "w");
-        var orderings = TranslateOrderingExpressions(query.Orderings, "o");
+        var orderings = TranslateOrderingExpressions(StableOrder(query.Orderings), "o");
         var projectedColumns = projection.Expressions
             .Select((expression, index) => $"{expression} AS \"projected_{index}\"")
             .ToArray();
@@ -249,7 +250,7 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
         var rankedOrder = string.Join(
             ", ",
             orderings.Select((order, index) =>
-                $"\"ordered_{index}\"{(order.Descending ? " DESC" : " ASC")}"));
+                $"\"ordered_{index}\" {order.Direction}"));
         var projectedResult = string.Join(
             ", ",
             Enumerable.Range(0, projectedColumns.Length).Select(index => $"\"projected_{index}\""));
@@ -292,8 +293,18 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
     public PostgreSqlCommand BuildExists(PostgreSqlCommand query) =>
         new($"SELECT EXISTS ({query.Sql})", query.Parameters);
 
-    public PostgreSqlCommand LimitForSingle(PostgreSqlCommand query) =>
-        new($"SELECT * FROM ({query.Sql}) AS single_query LIMIT 2", query.Parameters);
+    public PostgreSqlCommand BuildSingle(IQuery<TEntity> query) =>
+        BuildCore(query.Predicate, [], null, null, SelectColumns, [], single: true);
+
+    public PostgreSqlCommand BuildSingle<TResult>(
+        IQuery<TEntity, TResult> query, PostgreSqlProjection<TEntity, TResult> projection) =>
+        BuildCore(query.Predicate, [], null, null, projection.Sql, projection.Parameters, single: true);
+
+    internal PostgreSqlCommand BuildFilteredCount(Expression<Func<TEntity, bool>>? predicate)
+    {
+        var where = TranslatePredicate(predicate, "w");
+        return new($"SELECT COUNT(*) FROM {metadata.QuotedTableName}{where.Sql}", where.Parameters);
+    }
 
     private PostgreSqlCommand BuildCore(
         System.Linq.Expressions.Expression<Func<TEntity, bool>>? predicate,
@@ -301,16 +312,20 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
         int? limit,
         int? offset,
         string select,
-        IReadOnlyList<(string Name, object? Value)> initialParameters)
+        IReadOnlyList<(string Name, object? Value)> initialParameters,
+        bool single = false)
     {
         var where = TranslatePredicate(predicate, "w");
-        var order = TranslateOrderings(orderings, "o");
-        var parameters = initialParameters.Concat(where.Parameters).Concat(order.Parameters).ToArray();
+        var order = TranslateOrderings(limit.HasValue || offset.HasValue
+            ? StableOrder(orderings) : orderings, "o");
+        var parameters = initialParameters.Count == 0 && order.Parameters.Count == 0
+            ? where.Parameters
+            : initialParameters.Concat(where.Parameters).Concat(order.Parameters).ToArray();
         var sql =
             $"SELECT {select} FROM {metadata.QuotedTableName}" +
             where.Sql +
             order.Sql +
-            TranslatePagination(limit, offset);
+            (single ? " LIMIT 2" : TranslatePagination(limit, offset));
         return new PostgreSqlCommand(sql, parameters);
     }
 
@@ -331,6 +346,11 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
             translation.Parameters);
     }
 
+    private IReadOnlyList<IQueryOrder<TEntity>> StableOrder(IReadOnlyList<IQueryOrder<TEntity>> orderings)
+    {
+        return QueryPaging.Stable(orderings, RelationalMapping<TEntity>.KeySelectors);
+    }
+
     private PostgreSqlClause TranslateOrderings(
         IReadOnlyList<IQueryOrder<TEntity>> orderings,
         string parameterPrefix)
@@ -343,7 +363,7 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
         var translated = TranslateOrderingExpressions(orderings, parameterPrefix);
         return new PostgreSqlClause(
             $" ORDER BY {string.Join(", ", translated.Select(ordering =>
-                $"{ordering.Sql}{(ordering.Descending ? " DESC" : " ASC")}"))}",
+                $"{ordering.Sql} {ordering.Direction}"))}",
             translated.SelectMany(ordering => ordering.Parameters).ToArray());
     }
 
@@ -352,19 +372,18 @@ internal sealed class PostgreSqlQueryBuilder<TEntity> where TEntity : class
         string parameterPrefix) =>
         orderings.Select((ordering, index) =>
         {
-            var selectorProperty = ordering.GetType().GetProperty("KeySelector");
-            var descendingProperty = ordering.GetType().GetProperty("Descending");
-            if (selectorProperty?.GetValue(ordering) is not LambdaExpression selector ||
-                descendingProperty?.GetValue(ordering) is not bool descending)
-            {
-                throw new NotSupportedException(
-                    $"Ordering type '{ordering.GetType().Name}' is not supported by PostgreSQL.");
-            }
+            var selector = ordering.KeySelectorExpression ?? throw new NotSupportedException(
+                $"Ordering type '{ordering.GetType().Name}' does not expose a SQL sort expression.");
+            var type = selector.ReturnType;
+            var nullable = !type.IsValueType || Nullable.GetUnderlyingType(type) != null;
+            var direction = ordering.Descending
+                ? (nullable ? "DESC NULLS LAST" : "DESC")
+                : (nullable ? "ASC NULLS FIRST" : "ASC");
 
             var translation = new PostgreSqlExpressionTranslator<TEntity>(
                     selector, metadata, $"{parameterPrefix}{index}_")
                 .Translate(selector.Body);
-            return new PostgreSqlOrdering(translation.Sql, descending, translation.Parameters);
+            return new PostgreSqlOrdering(translation.Sql, direction, translation.Parameters);
         }).ToArray();
 
     private static string TranslatePagination(int? limit, int? offset)
@@ -402,5 +421,5 @@ internal sealed record PostgreSqlCommand(
 
 internal sealed record PostgreSqlOrdering(
     string Sql,
-    bool Descending,
+    string Direction,
     IReadOnlyList<(string Name, object? Value)> Parameters);

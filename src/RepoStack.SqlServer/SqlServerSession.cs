@@ -86,10 +86,28 @@ public sealed class SqlServerSession(string connectionString) : IAsyncDisposable
         {
             if (transaction is not null)
             {
-                await transaction.RollbackAsync();
-                await transaction.DisposeAsync();
+                await using var current = transaction;
                 transaction = null;
+                if (current.Connection is not null)
+                {
+                    await current.RollbackAsync();
+                }
             }
+        }
+        finally
+        {
+            operationGate.Release();
+        }
+    }
+
+    internal async ValueTask<int> ExecuteBatchAsync<TEntity>(
+        IEnumerable<SqlServerCommand?> commands, bool checkExistence, CancellationToken cancellationToken)
+    {
+        await operationGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await RelationalBatch.ExecuteAsync<TEntity>(
+                await GetConnectionAsync(cancellationToken), transaction, commands, checkExistence, cancellationToken);
         }
         finally
         {

@@ -12,6 +12,9 @@ public sealed class PostgreSqlOptions
     /// </summary>
     public bool StartTransactionsBeforeAnyModification { get; set; }
 
+    /// <summary>Allow custom ApplyQuery implementations to materialize the entire table.</summary>
+    public bool AllowClientSideEvaluation { get; set; }
+
     /// <summary>
     /// Gets or sets the table-name resolver. The default converts the CLR type name to snake case.
     /// </summary>
@@ -26,6 +29,8 @@ public sealed class PostgreSqlOptions
     /// <summary>
     /// Gets or sets the column-name resolver. The default converts property names to snake case.
     /// </summary>
-    public Func<PropertyInfo, string> ColumnNameResolver { get; set; } = static property =>
+    public Func<PropertyInfo, string> ColumnNameResolver { get; set; } = DefaultColumnName;
+
+    internal static readonly Func<PropertyInfo, string> DefaultColumnName = static property =>
         PostgreSqlNaming.ToSnakeCase(property.Name);
 }

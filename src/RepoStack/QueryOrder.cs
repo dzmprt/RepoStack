@@ -9,6 +9,14 @@ namespace RepoStack;
 public interface IQueryOrder<TEntity>
 {
     /// <summary>
+    /// Gets the sort key expression when available, so providers can identify existing key orderings.
+    /// </summary>
+    LambdaExpression? KeySelectorExpression => null;
+
+    /// <summary>Gets a value indicating whether the sort is descending.</summary>
+    bool Descending => false;
+
+    /// <summary>
     /// Applies the primary sort.
     /// </summary>
     /// <param name="source">The source to sort.</param>
@@ -34,6 +42,8 @@ public sealed class QueryOrder<TEntity, TKey> : IQueryOrder<TEntity>
     /// Gets the expression that selects the sort key.
     /// </summary>
     public Expression<Func<TEntity, TKey>> KeySelector { get; }
+
+    LambdaExpression IQueryOrder<TEntity>.KeySelectorExpression => KeySelector;
 
     /// <summary>
     /// Gets a value indicating whether the sort is descending.

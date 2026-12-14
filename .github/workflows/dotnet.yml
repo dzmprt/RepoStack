@@ -7,6 +7,7 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   build:
@@ -15,12 +16,6 @@ jobs:
     permissions:
       pull-requests: write
       contents: read
-
-    strategy:
-      matrix:
-        include:
-          - language: csharp
-            build-mode: autobuild
 
     steps:
       - uses: actions/checkout@v4
@@ -34,12 +29,17 @@ jobs:
         run: dotnet restore
       - name: Build
         run: dotnet build --no-restore
-      - name: Test
+      - name: Test RepoStack with coverage
         run: |
-          for project in tests/*/*.csproj; do
+          for project in tests/RepoStack*.Tests/*.csproj; do
+            assembly=$(basename "$project" .Tests.csproj)
             dotnet test "$project" --no-build --verbosity normal \
-              --collect:"XPlat Code Coverage" --results-directory ./coverage
+              --collect:"XPlat Code Coverage" --results-directory ./coverage \
+              -- "DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include=[$assembly]*"
           done
+      - name: Run database contracts
+        timeout-minutes: 12
+        run: bash scripts/integration.sh
       - name: Code Coverage Report
         uses: irongut/CodeCoverageSummary@v1.3.0
         with:
@@ -51,10 +51,10 @@ jobs:
           hide_complexity: true
           indicators: true
           output: both
-          thresholds: "0"
+          thresholds: "30 65"
       - name: Add Coverage PR Comment
         uses: marocchino/sticky-pull-request-comment@v2
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         with:
           recreate: true
           path: code-coverage-results.md

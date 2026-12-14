@@ -33,13 +33,13 @@ internal static class AuthorsApi
             .WithTags(Tag)
             .WithName("Get author by id.")
             .WithGroupName(Version)
-            .Produces<Author>();
+            .Produces<AuthorResponse>();
 
         app.MapGet($"{ApiUrl}/{Version}/{Tag}", GetAuthorsByFilterAsync)
             .WithTags(Tag)
             .WithName("Get authors by filter.")
             .WithGroupName(Version)
-            .Produces<Author[]>();
+            .Produces<AuthorResponse[]>();
 
         #endregion
 
@@ -49,13 +49,13 @@ internal static class AuthorsApi
             .WithTags(Tag)
             .WithName("Create author.")
             .WithGroupName(Version)
-            .Produces<Author>();
+            .Produces<AuthorResponse>(StatusCodes.Status201Created);
 
         app.MapPut($"{ApiUrl}/{Version}/{Tag}/{{authorId:int}}", UpdateAuthorAsync)
             .WithTags(Tag)
             .WithName("Update author.")
             .WithGroupName(Version)
-            .Produces<Author>();
+            .Produces<AuthorResponse>();
 
         app.MapDelete($"{ApiUrl}/{Version}/{Tag}/{{authorId:int}}", DeleteAuthorAsync)
             .WithTags(Tag)
@@ -67,34 +67,34 @@ internal static class AuthorsApi
         return app;
     }
 
-    private static ValueTask<Author> GetAuthorByIdAsync([FromServices] IMediator mediator, [FromRoute] int authorId, CancellationToken cancellationToken)
+    private static async ValueTask<AuthorResponse> GetAuthorByIdAsync([FromServices] IMediator mediator, [FromRoute] int authorId, CancellationToken cancellationToken)
     {
-        return mediator.SendAsync<GetAuthorQuery, Author>(new GetAuthorQuery()
+        return AuthorResponse.From(await mediator.SendAsync<GetAuthorQuery, Author>(new GetAuthorQuery()
         {
             AuthorId = authorId,
-        }, cancellationToken);
+        }, cancellationToken));
     }
 
-    private static ValueTask<Author[]> GetAuthorsByFilterAsync([FromServices] IMediator mediator, [FromQuery] int? limit, [FromQuery] int? offset, [FromQuery] string? freeText, CancellationToken cancellationToken)
+    private static async ValueTask<AuthorResponse[]> GetAuthorsByFilterAsync([FromServices] IMediator mediator, [FromQuery] int? limit, [FromQuery] int? offset, [FromQuery] string? freeText, CancellationToken cancellationToken)
     {
-        return mediator.SendAsync<GetAuthorsByFilterQuery, Author[]>(new GetAuthorsByFilterQuery()
+        return (await mediator.SendAsync<GetAuthorsByFilterQuery, Author[]>(new GetAuthorsByFilterQuery()
         {
             Limit = limit,
             Offset = offset,
             FreeText = freeText
-        }, cancellationToken);
+        }, cancellationToken)).Select(AuthorResponse.From).ToArray();
     }
 
     internal static async ValueTask<IResult> CreateAuthorAsync([FromServices] IMediator mediator, [FromBody] CreateAuthorCommand command, CancellationToken cancellationToken)
     {
         var author = await mediator.SendAsync<CreateAuthorCommand, Author>(command, cancellationToken);
-        return TypedResults.Created($"/{ApiUrl}/{Version}/{Tag}/{author.AuthorId}", author);
+        return TypedResults.Created($"/{ApiUrl}/{Version}/{Tag}/{author.AuthorId}", AuthorResponse.From(author));
     }
 
     private static async ValueTask<IResult> UpdateAuthorAsync([FromServices] IMediator mediator, [FromRoute] int authorId, [FromBody] UpdateAuthorPayload payload, CancellationToken cancellationToken)
     {
         var author = await mediator.SendAsync<UpdateAuthorCommand, Author>(payload.CreateCommand(authorId), cancellationToken);
-        return TypedResults.Ok(author);
+        return TypedResults.Ok(AuthorResponse.From(author));
     }
 
     private static async ValueTask<IResult> DeleteAuthorAsync([FromServices] IMediator mediator, [FromRoute] int authorId, CancellationToken cancellationToken)

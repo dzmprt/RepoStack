@@ -4,7 +4,13 @@ on:
   workflow_dispatch:
 
 jobs:
+  verify:
+    uses: ./.github/workflows/dotnet.yml
+    permissions:
+      contents: read
+      pull-requests: write
   publish:
+    needs: verify
     permissions:
       contents: read
       id-token: write
@@ -33,7 +39,7 @@ jobs:
 
       - name: Test
         run: |
-          for project in tests/*/*.csproj; do
+          for project in tests/RepoStack*.Tests/*.csproj; do
             dotnet test "$project" --configuration Release --no-build --logger trx
           done
 

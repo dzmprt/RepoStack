@@ -14,6 +14,7 @@
     <Project Path="src/RepoStack.SqlServer/RepoStack.SqlServer.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/BooksWebApi.Tests/BooksWebApi.Tests.csproj" />
     <Project
       Path="tests/RepoStack.EntityFrameworkCore.Tests/RepoStack.EntityFrameworkCore.Tests.csproj" />
     <Project Path="tests/RepoStack.MongoDB.Tests/RepoStack.MongoDB.Tests.csproj" />
@@ -25,9 +26,10 @@
   <Folder Name="/samples/">
     <Project Path="samples/ConsoleSample/ConsoleSample.csproj" />
   </Folder>
-  <Folder Name="/samples/testall/">
-    <Project Path="samples/testall/TestAll.Aspire/TestAll.Aspire.csproj" />
-    <Project Path="samples/testall/TestAll.Tests/TestAll.Tests.csproj" />
-    <Project Path="samples/testall/TestAll.Web/TestAll.Web.csproj" />
+  <Folder Name="/tests/Integration/">
+    <Project Path="tests/Integration/TestAll.Aspire/TestAll.Aspire.csproj" />
+    <Project Path="tests/Integration/TestAll.Benchmarks/TestAll.Benchmarks.csproj" />
+    <Project Path="tests/Integration/TestAll.Tests/TestAll.Tests.csproj" />
+    <Project Path="tests/Integration/TestAll.Web/TestAll.Web.csproj" />
   </Folder>
 </Solution>

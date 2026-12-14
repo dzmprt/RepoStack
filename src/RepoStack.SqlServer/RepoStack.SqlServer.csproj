@@ -11,14 +11,20 @@
     <Authors>Dzmitry Pratsko</Authors>
     <Title>RepoStack SQL Server</Title>
     <Description>SQL Server provider and repository implementations for RepoStack using Microsoft.Data.SqlClient.</Description>
-    <Version>0.0.1-alpha-2</Version>
-    <PackageReleaseNotes>More methods and implementations have been added.</PackageReleaseNotes>
+    <Version>0.0.1-alpha-3</Version>
+    <PackageReleaseNotes>RepoStack now supports nullable predicates for DeleteAsync and DeleteManyAsync. DeleteAsync requires exactly one match. A null predicate in DeleteManyAsync deletes all entities. Batch writes are atomic, and failed or canceled writes roll back the entire transaction. Updates reject missing keys. Updates and upserts count only changed or inserted entities. Built-in paged queries use primary keys to break ties. PostgreSQL and SQL Server now require explicit opt-in for client-side evaluation of custom ApplyQuery implementations. Reduced memory allocations for query construction and SQL result materialization.</PackageReleaseNotes>
     <PackageIcon>logo-sqlserver.png</PackageIcon>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageTags>repostack;repository;sqlserver;microsoft-data-sqlclient;</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/DistinctPage.cs" Link="DistinctPage.cs" />
+    <InternalsVisibleTo Include="RepoStack.SqlServer.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>
@@ -32,6 +38,10 @@
     <None Include="..\..\assets\logo-sqlserver.png" Pack="true" PackagePath="" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Shared/ProjectionMaterializer.cs" Link="ProjectionMaterializer.cs" />
+    <Compile Include="../Shared/RelationalMapping.cs" Link="RelationalMapping.cs" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="RepoStack" />
   </ItemGroup>

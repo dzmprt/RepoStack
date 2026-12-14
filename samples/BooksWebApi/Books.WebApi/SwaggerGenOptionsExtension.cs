@@ -10,8 +10,8 @@ internal static class SwaggerGenOptionsExtension
     {
         options.SwaggerDoc("v1", new OpenApiInfo
         {
-            Title = "MitMediator project Books.WebApi sample.",
-            Description = "Github: https://github.com/dzmprt/MitMediator",
+            Title = "RepoStack Books API",
+            Description = "https://github.com/dzmprt/RepoStack",
         });
         
         var xmlFilename = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";

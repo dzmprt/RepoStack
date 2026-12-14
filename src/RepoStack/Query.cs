@@ -8,25 +8,27 @@ namespace RepoStack;
 /// <typeparam name="TEntity">The entity type.</typeparam>
 public class Query<TEntity> : IQuery<TEntity>
 {
+    private readonly QueryState<TEntity> state;
+
     /// <summary>
     /// Gets the filter expression.
     /// </summary>
-    public Expression<Func<TEntity, bool>>? Predicate { get; }
+    public Expression<Func<TEntity, bool>>? Predicate => state.Predicate;
 
     /// <summary>
     /// Gets the maximum number of results, if specified.
     /// </summary>
-    public int? Limit { get; }
+    public int? Limit => state.Limit;
 
     /// <summary>
     /// Gets the number of results to skip, if specified.
     /// </summary>
-    public int? Offset { get; }
+    public int? Offset => state.Offset;
 
     /// <summary>
     /// Gets the query sort criteria.
     /// </summary>
-    public IReadOnlyList<IQueryOrder<TEntity>> Orderings { get; }
+    public IReadOnlyList<IQueryOrder<TEntity>> Orderings => state.Orderings;
 
     /// <summary>
     /// Initializes an entity query.
@@ -39,22 +41,7 @@ public class Query<TEntity> : IQuery<TEntity>
             IEnumerable<IQueryOrder<TEntity>>? orderings = null,
             int? limit = null, int? offset = null)
     {
-        if (limit.HasValue && limit.Value < 1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(limit));
-        }
-        if (offset.HasValue && offset.Value < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(offset));
-        }
-        Predicate = predicate;
-        Limit = limit;
-        Offset = offset;
-        Orderings = orderings is null
-            ? []
-            : Array.AsReadOnly(orderings
-                .Select(ordering => ordering ?? throw new ArgumentNullException(nameof(orderings), "Orderings cannot contain null elements."))
-                .ToArray());
+        state = new QueryState<TEntity>(predicate, orderings, limit, offset);
     }
 
     /// <summary>
@@ -62,35 +49,7 @@ public class Query<TEntity> : IQuery<TEntity>
     /// </summary>
     /// <param name="source">The source to query.</param>
     /// <returns>The filtered query.</returns>
-    public IQueryable<TEntity> ApplyQuery(IQueryable<TEntity> source)
-    {
-        ArgumentNullException.ThrowIfNull(source, nameof(source));
-        var filtered = Predicate == null ? source : source.Where(Predicate);
-
-        IQueryable<TEntity> ordered = filtered;
-        if (Orderings.Count > 0)
-        {
-            var orderedQuery = Orderings[0].Apply(filtered);
-            for (var index = 1; index < Orderings.Count; index++)
-            {
-                orderedQuery = Orderings[index].ApplyThen(orderedQuery);
-            }
-
-            ordered = orderedQuery;
-        }
-
-        if (Offset.HasValue)
-        {
-            ordered = ordered.Skip(Offset.Value);
-        }
-
-        if (Limit.HasValue)
-        {
-            ordered = ordered.Take(Limit.Value);
-        }
-
-        return ordered;
-    }
+    public IQueryable<TEntity> ApplyQuery(IQueryable<TEntity> source) => state.ApplyQuery(source);
 }
 
 /// <summary>
@@ -100,10 +59,12 @@ public class Query<TEntity> : IQuery<TEntity>
 /// <typeparam name="TResult">The projected result type.</typeparam>
 public class Query<TEntity, TResult> : IQuery<TEntity, TResult>
 {
+    private readonly QueryState<TEntity> sourceQuery;
+
     /// <summary>
     /// Gets the filter expression.
     /// </summary>
-    public Expression<Func<TEntity, bool>>? Predicate { get; }
+    public Expression<Func<TEntity, bool>>? Predicate => sourceQuery.Predicate;
     /// <summary>
     /// Gets the projection expression.
     /// </summary>
@@ -111,16 +72,16 @@ public class Query<TEntity, TResult> : IQuery<TEntity, TResult>
     /// <summary>
     /// Gets the maximum number of results, if specified.
     /// </summary>
-    public int? Limit { get; }
+    public int? Limit => sourceQuery.Limit;
 
     /// <summary>
     /// Gets the number of results to skip, if specified.
     /// </summary>
-    public int? Offset { get; }
+    public int? Offset => sourceQuery.Offset;
     /// <summary>
     /// Gets the query sort criteria.
     /// </summary>
-    public IReadOnlyList<IQueryOrder<TEntity>> Orderings { get; }
+    public IReadOnlyList<IQueryOrder<TEntity>> Orderings => sourceQuery.Orderings;
 
     /// <summary>
     /// Initializes a projected query.
@@ -135,23 +96,8 @@ public class Query<TEntity, TResult> : IQuery<TEntity, TResult>
         int? limit = null, int? offset = null)
     {
         ArgumentNullException.ThrowIfNull(selector, nameof(selector));
-        if (limit.HasValue && limit.Value < 1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(limit));
-        }
-        if (offset.HasValue && offset.Value < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(offset));
-        }
-        Predicate = predicate;
         Selector = selector;
-        Limit = limit;
-        Offset = offset;
-        Orderings = orderings is null
-            ? []
-            : Array.AsReadOnly(orderings
-                .Select(ordering => ordering ?? throw new ArgumentNullException(nameof(orderings), "Orderings cannot contain null elements."))
-                .ToArray());
+        sourceQuery = new QueryState<TEntity>(predicate, orderings, limit, offset);
     }
 
     /// <summary>
@@ -161,20 +107,51 @@ public class Query<TEntity, TResult> : IQuery<TEntity, TResult>
     /// <returns>The projected query.</returns>
     public IQueryable<TResult> ApplyQuery(IQueryable<TEntity> source)
     {
-        ArgumentNullException.ThrowIfNull(source, nameof(source));
-        var filtered = Predicate == null ? source : source.Where(Predicate);
+        return sourceQuery.ApplyQuery(source).Select(Selector);
+    }
+}
 
-        IQueryable<TEntity> ordered = filtered;
-        if (Orderings.Count > 0)
+internal readonly struct QueryState<TEntity>
+{
+    public Expression<Func<TEntity, bool>>? Predicate { get; }
+
+    public int? Limit { get; }
+
+    public int? Offset { get; }
+
+    public IReadOnlyList<IQueryOrder<TEntity>> Orderings { get; }
+
+    internal QueryState(Expression<Func<TEntity, bool>>? predicate,
+        IEnumerable<IQueryOrder<TEntity>>? orderings, int? limit, int? offset)
+    {
+        if (limit.HasValue && limit.Value < 1)
         {
-            var orderedQuery = Orderings[0].Apply(filtered);
-            for (var index = 1; index < Orderings.Count; index++)
-            {
-                orderedQuery = Orderings[index].ApplyThen(orderedQuery);
-            }
-
-            ordered = orderedQuery;
+            throw new ArgumentOutOfRangeException(nameof(limit));
         }
+        if (offset.HasValue && offset.Value < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(offset));
+        }
+        Predicate = predicate;
+        Limit = limit;
+        Offset = offset;
+        var snapshot = orderings?.ToArray();
+        if (snapshot is null || snapshot.Length == 0)
+        {
+            Orderings = [];
+            return;
+        }
+        foreach (var ordering in snapshot)
+        {
+            if (ordering is null)
+                throw new ArgumentNullException(nameof(orderings), "Orderings cannot contain null elements.");
+        }
+        Orderings = Array.AsReadOnly(snapshot);
+    }
+
+    public IQueryable<TEntity> ApplyQuery(IQueryable<TEntity> source)
+    {
+        var ordered = ApplyOrdered(source, Predicate, Orderings);
 
         if (Offset.HasValue)
         {
@@ -186,6 +163,27 @@ public class Query<TEntity, TResult> : IQuery<TEntity, TResult>
             ordered = ordered.Take(Limit.Value);
         }
 
-        return ordered.Select(Selector);
+        return ordered;
+    }
+
+    internal static IQueryable<TEntity> ApplyOrdered(IQueryable<TEntity> source,
+        Expression<Func<TEntity, bool>>? predicate, IReadOnlyList<IQueryOrder<TEntity>> orderings)
+    {
+        ArgumentNullException.ThrowIfNull(source, nameof(source));
+        var filtered = predicate == null ? source : source.Where(predicate);
+
+        IQueryable<TEntity> ordered = filtered;
+        if (orderings.Count > 0)
+        {
+            var orderedQuery = orderings[0].Apply(filtered);
+            for (var index = 1; index < orderings.Count; index++)
+            {
+                orderedQuery = orderings[index].ApplyThen(orderedQuery);
+            }
+
+            ordered = orderedQuery;
+        }
+
+        return ordered;
     }
 }

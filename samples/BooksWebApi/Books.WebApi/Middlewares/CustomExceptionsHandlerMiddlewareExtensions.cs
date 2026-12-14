@@ -1,4 +1,3 @@
-using System.Net;
 using Books.Application.Exceptions;
 using FluentValidation;
 
@@ -43,38 +42,24 @@ internal class CustomExceptionsHandlerMiddleware
 
     private static async Task<bool> HandleExceptionAsync(HttpContext context, Exception exception, ILogger<CustomExceptionsHandlerMiddleware> logger)
     {
-        HttpStatusCode code;
-        string result;
-        switch (exception)
+        var status = exception switch
         {
-            case ValidationException validationException:
-                code = HttpStatusCode.BadRequest;
-                result = System.Text.Json.JsonSerializer.Serialize(validationException.Errors);
-                break;
-            case BadOperationException badOperationException:
-                code = HttpStatusCode.BadRequest;
-                result = System.Text.Json.JsonSerializer.Serialize(badOperationException.Message);
-                break;
-            case NotFoundException notFound:
-                code = HttpStatusCode.NotFound;
-                result = System.Text.Json.JsonSerializer.Serialize(notFound.Message);
-                break;
-            case ForbiddenException forbidden:
-                code = HttpStatusCode.Forbidden;
-                result = System.Text.Json.JsonSerializer.Serialize(forbidden.Message);
-                break;
-            default:
-                return false;
+            ValidationException or BadOperationException => StatusCodes.Status400BadRequest,
+            NotFoundException => StatusCodes.Status404NotFound,
+            ForbiddenException => StatusCodes.Status403Forbidden,
+            _ => 0
+        };
+        if (status == 0 || context.Response.HasStarted)
+        {
+            return false;
         }
 
-        context.Response.ContentType = "application/json";
-        context.Response.StatusCode = (int)code;
-
-        if (result == string.Empty)
-            result = System.Text.Json.JsonSerializer.Serialize(new { error = exception.Message, innerMessage = exception.InnerException?.Message, exception.StackTrace });
-        logger.Log(LogLevel.Warning, exception, $"Response error {code}: {exception.Message}");
-
-        await context.Response.WriteAsync(result);
+        logger.LogWarning(exception, "Request failed with status {Status}", status);
+        var result = exception is ValidationException validation
+            ? Results.ValidationProblem(validation.Errors.GroupBy(e => e.PropertyName)
+                .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray()))
+            : Results.Problem(statusCode: status, detail: exception.Message);
+        await result.ExecuteAsync(context);
         return true;
     }
 }
