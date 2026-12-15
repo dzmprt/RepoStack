@@ -5,13 +5,7 @@
 ![.NET 10](https://img.shields.io/badge/Version-.NET%2010-informational?style=flat&logo=dotnet)
 ![License](https://img.shields.io/github/license/dzmprt/RepoStack)
 
-RepoStack gives .NET 10 applications a common API for querying data, saving
-changes, and managing transactions with EF Core, PostgreSQL, SQL Server, or MongoDB.
-
-Your application defines queries using C# expressions and works with generic
-interfaces. The provider handles database access, so you can keep driver-specific
-code in your infrastructure layer and reuse the same repository operations
-across entity types.
+Reusable repository and query abstractions for .NET applications.
 
 ## Navigation
 
