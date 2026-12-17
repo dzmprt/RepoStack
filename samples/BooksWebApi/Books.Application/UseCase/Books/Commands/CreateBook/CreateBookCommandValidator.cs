@@ -9,7 +9,7 @@ namespace Books.Application.UseCase.Books.Commands.CreateBook;
 public class CreateBookCommandValidator : AbstractValidator<CreateBookCommand>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="CreateBookCommandValidator"/>.
+    /// Initializes a new instance of <see cref="CreateBookCommandValidator"/>.
     /// </summary>
     public CreateBookCommandValidator()
     {

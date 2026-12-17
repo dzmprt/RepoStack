@@ -1,7 +1,6 @@
 using Books.Application.Exceptions;
 using Books.Domain;
 using MitMediator;
-using Books.Application.DbQueries;
 using RepoStack;
 
 namespace Books.Application.UseCase.Books.Commands.UpdateBook;
@@ -9,42 +8,71 @@ namespace Books.Application.UseCase.Books.Commands.UpdateBook;
 /// <summary>
 /// Handler for <see cref="UpdateBookCommand"/>
 /// </summary>
+/// <remarks>
+/// Initializes a new instance of <see cref="UpdateBookCommandHandler"/>.
+/// </remarks>
+/// <param name="booksRepository">
+/// Books repository.
+/// </param>
+/// <param name="authorsRepository">
+/// Authors repository.
+/// </param>
+/// <param name="genresRepository">
+/// Genres repository.
+/// </param>
 public class UpdateBookCommandHandler(
     IRepository<Book> booksRepository,
     IRepository<Author> authorsRepository,
-    IRepository<Genre> genresRepository) :
-    IRequestHandler<UpdateBookCommand, Book>
+    IRepository<Genre> genresRepository) : IRequestHandler<UpdateBookCommand, Book>
 {
+    private readonly IRepository<Book> _booksRepository = booksRepository;
+
+    private readonly IRepository<Author> _authorsRepository = authorsRepository;
+
+    private readonly IRepository<Genre> _genresRepository = genresRepository;
+
+    /// <summary>
+    /// Checks the supplied version and updates the book.
+    /// </summary>
     /// <inheritdoc/>
     public async ValueTask<Book> HandleAsync(UpdateBookCommand request, CancellationToken cancellationToken)
     {
-        var bookQuery = new BookByIdQuery(request.BookId, null);
+        var book = await _booksRepository
+            .FirstOrDefaultAsync(
+                b => b.BookId == request.BookId,
+                cancellationToken);
 
-        var book = await booksRepository.FirstOrDefaultAsync(bookQuery, cancellationToken);
         if (book is null)
         {
             throw new NotFoundException();
         }
-        var authorQuery = new AuthorByIdQuery(request.AuthorId);
 
-        var author = await authorsRepository.FirstOrDefaultAsync(authorQuery, cancellationToken);
+        var author = await _authorsRepository
+            .FirstOrDefaultAsync(
+                a => a.AuthorId == request.AuthorId,
+                cancellationToken);
+
         if (author is null)
         {
             throw new BadOperationException("Author not found");
         }
 
-        var genreSpec = new GenreByNameQuery(request.GenreName.Trim().ToUpperInvariant());
-        var genre = await genresRepository.FirstOrDefaultAsync(genreSpec, cancellationToken);
+        var genreName = Genre.NormalizeName(request.GenreName);
+        var genre = await _genresRepository
+            .FirstOrDefaultAsync(g => g.GenreName == genreName, cancellationToken);
+
         if (genre is null)
         {
             throw new BadOperationException("Genre not found");
         }
 
-        book.SetTitle(request.Title);
-        book.SetAuthor(author);
-        book.SetGenre(genre);
+        book.Update(request.Title, author, genre);
 
-        await booksRepository.UpdateAsync(book, cancellationToken);
+        await _booksRepository
+            .UpdateAsync(
+                book,
+                optimisticLock => optimisticLock.Version == request.Version,
+                cancellationToken);
         return book;
     }
 }

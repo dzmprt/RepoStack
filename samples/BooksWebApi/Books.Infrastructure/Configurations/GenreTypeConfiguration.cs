@@ -9,11 +9,14 @@ namespace Books.Infrastructure.Configurations;
 /// </summary>
 public class GenreTypeConfiguration : IEntityTypeConfiguration<Genre>
 {
-
+    /// <summary>
+    /// Configures the EF Core mapping for <see cref="Genre"/>.
+    /// </summary>
     /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<Genre> builder)
     {
         builder.HasKey(e => e.GenreName);
+        builder.Ignore(e => e.DomainEvents);
         builder.Property(e => e.GenreName).IsRequired().HasMaxLength(Genre.MaxGenreNameLength);
     }
 }

@@ -1,6 +1,8 @@
+using Books.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using RepoStack;
 using RepoStack.EntityFrameworkCore;
 
 namespace Books.Infrastructure;
@@ -11,28 +13,34 @@ namespace Books.Infrastructure;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Add application services.
+    /// Registers the SQLite context and RepoStack services.
     /// </summary>
-    /// <param name="services"><see cref="IServiceProvider"/>.</param>
-    /// <returns><see cref="IServiceProvider"/></returns>
+    /// <param name="services">
+    /// The service collection to configure.
+    /// </param>
+    /// <returns>
+    /// The same service collection for further configuration.
+    /// </returns>
     public static IServiceCollection AddPersistenceServices(this IServiceCollection services)
     {
-        return services
-            .AddSingleton(_ =>
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = $"Books-{Guid.NewGuid():N}",
+            Mode = SqliteOpenMode.Memory,
+            Cache = SqliteCacheMode.Shared,
+            Pooling = false
+        }.ToString();
+
+        // Keep the database alive for the host lifetime. Each context opens its own connection.
+        return services.AddSingleton(_ =>
             {
-                var connectionString = new SqliteConnectionStringBuilder
-                {
-                    DataSource = $"RepoStackBooks-{Guid.NewGuid():N}",
-                    Mode = SqliteOpenMode.Memory,
-                    Cache = SqliteCacheMode.Shared,
-                    Pooling = false
-                }.ToString();
-                var keeperConnection = new SqliteConnection(connectionString);
-                keeperConnection.Open();
-                return keeperConnection;
+                var anchor = new SqliteConnection(connectionString);
+                anchor.Open();
+                return anchor;
             })
             .AddDbContext<DbContext, ApplicationDbContext>((provider, options) =>
                 options.UseSqlite(provider.GetRequiredService<SqliteConnection>().ConnectionString))
-            .AddRepoStackEntityFrameworkCore(true);
+            .AddRepoStackEntityFrameworkCore()
+            .AddTransient<IRepository<Book>, BookRepository>();
     }
 }

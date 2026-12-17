@@ -5,9 +5,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Books.Infrastructure;
 
 /// <summary>
-/// Application Db context.
+/// Stores authors, books and genres.
 /// </summary>
-public class ApplicationDbContext : DbContext
+/// <param name="options">The database context options.</param>
+public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) :
+    DbContext(options)
 {
     /// <summary>
     /// Authors.
@@ -25,14 +27,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<Book> Books { get; set; }
 
     /// <summary>
-    /// Initializes a new instance of <see cref="ApplicationDbContext"/>.
+    /// Applies the entity configurations from the infrastructure assembly.
     /// </summary>
-    /// <param name="options"><see cref="DbContextOptions"/></param>
-    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options)
-    {
-
-    }
-
     /// <inheritdoc/>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

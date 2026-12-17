@@ -9,11 +9,11 @@ namespace Books.Application.UseCase.Authors.Queries.GetAuthorsByFilter;
 internal sealed class GetAuthorsByFilterQueryValidator : AbstractValidator<GetAuthorsByFilterQuery>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="GetAuthorsByFilterQueryValidator"/>.
+    /// Initializes a new instance of <see cref="GetAuthorsByFilterQueryValidator"/>.
     /// </summary>
     public GetAuthorsByFilterQueryValidator()
     {
-        RuleFor(q => q.Limit).InclusiveBetween(1, 100).When(q => q.Limit.HasValue);
+        RuleFor(q => q.Limit).GreaterThanOrEqualTo(1).When(q => q.Limit.HasValue);
         RuleFor(q => q.Offset).GreaterThanOrEqualTo(0).When(q => q.Offset.HasValue);
         RuleFor(q => q.FreeText).MaximumLength(Author.MaxNameLength);
     }

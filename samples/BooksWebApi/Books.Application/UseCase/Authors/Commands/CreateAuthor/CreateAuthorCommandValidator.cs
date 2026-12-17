@@ -9,7 +9,7 @@ namespace Books.Application.UseCase.Authors.Commands.CreateAuthor;
 internal sealed class CreateAuthorCommandValidator : AbstractValidator<CreateAuthorCommand>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="CreateAuthorCommandValidator"/>.
+    /// Initializes a new instance of <see cref="CreateAuthorCommandValidator"/>.
     /// </summary>
     public CreateAuthorCommandValidator()
     {

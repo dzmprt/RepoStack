@@ -9,6 +9,11 @@ namespace Books.Application.UseCase.Authors.Commands.UpdateAuthor;
 public struct UpdateAuthorCommand : IRequest<Author>
 {
     /// <summary>
+    /// Version returned by the last read.
+    /// </summary>
+    public required int Version { get; init; }
+
+    /// <summary>
     /// Author id.
     /// </summary>
     public int AuthorId { get; init; }
@@ -16,10 +21,10 @@ public struct UpdateAuthorCommand : IRequest<Author>
     /// <summary>
     /// First name.
     /// </summary>
-    public string FirstName { get; init; }
+    public required string FirstName { get; init; }
     
     /// <summary>
     /// Last name.
     /// </summary>
-    public string LastName { get; init; }
+    public required string LastName { get; init; }
 }

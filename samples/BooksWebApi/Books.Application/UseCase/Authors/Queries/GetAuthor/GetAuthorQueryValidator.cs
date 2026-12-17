@@ -8,7 +8,7 @@ namespace Books.Application.UseCase.Authors.Queries.GetAuthor;
 internal sealed class GetAuthorQueryValidator : AbstractValidator<GetAuthorQuery>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="GetAuthorQueryValidator"/>.
+    /// Initializes a new instance of <see cref="GetAuthorQueryValidator"/>.
     /// </summary>
     public GetAuthorQueryValidator()
     {

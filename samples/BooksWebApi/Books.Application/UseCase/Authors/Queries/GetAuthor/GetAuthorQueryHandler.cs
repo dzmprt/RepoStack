@@ -1,22 +1,35 @@
+using RepoStack;
 using Books.Application.Exceptions;
 using Books.Domain;
 using MitMediator;
-using Books.Application.DbQueries;
-using RepoStack;
 
 namespace Books.Application.UseCase.Authors.Queries.GetAuthor;
 
 /// <summary>
 /// Handler for <see cref="GetAuthorQuery"/>.
 /// </summary>
-internal sealed class GetAuthorQueryHandler(IProvider<Author> authorProvider) : IRequestHandler<GetAuthorQuery, Author>
+internal sealed class GetAuthorQueryHandler : IRequestHandler<GetAuthorQuery, Author>
 {
+    private readonly IProvider<Author> _authorProvider;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="GetAuthorQueryHandler"/>.
+    /// </summary>
+    /// <param name="authorProvider">
+    /// Author provider.
+    /// </param>
+    public GetAuthorQueryHandler(IProvider<Author> authorProvider)
+    {
+        _authorProvider = authorProvider;
+    }
+    
+    /// <summary>
+    /// Retrieves the author.
+    /// </summary>
     /// <inheritdoc/>
     public async ValueTask<Author> HandleAsync(GetAuthorQuery query, CancellationToken cancellationToken)
     {
-        var dbQuery = new AuthorByIdQuery(query.AuthorId);
-
-        var author = await authorProvider.FirstOrDefaultAsync(dbQuery, cancellationToken);
+        var author = await _authorProvider.FirstOrDefaultAsync(q => q.AuthorId == query.AuthorId, cancellationToken);
         if (author is null)
         {
             throw new NotFoundException();

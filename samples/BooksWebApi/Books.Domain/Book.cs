@@ -1,10 +1,11 @@
+﻿using Books.Domain.Events;
 
 namespace Books.Domain;
 
 /// <summary>
 /// Book.
 /// </summary>
-public class Book
+public class Book : DomainEntity
 {
     /// <summary>
     /// Max title length.
@@ -15,17 +16,6 @@ public class Book
     /// Book id.
     /// </summary>
     public int BookId { get; private set; }
-    public int AuthorId { get; private set; }
-    public string GenreName { get; private set; } = null!;
-
-    public static Book ForExistingReferences(string title, int authorId, string genreName)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(authorId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(genreName);
-        var book = new Book { AuthorId = authorId, GenreName = genreName };
-        book.SetTitle(title);
-        return book;
-    }
 
     /// <summary>
     /// Title.
@@ -42,63 +32,96 @@ public class Book
     /// </summary>
     public Genre Genre { get; private set; } = null!;
 
-    /// <summary>
-    /// Is book published.
-    /// </summary>
-    public bool IsPublished { get; private set; }
 
     private Book() { }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Book"/>.
     /// </summary>
-    /// <param name="title">Title.</param>
-    /// <param name="author">Author.</param>
-    /// <param name="genre">Genre.</param>
-    /// <exception cref="ArgumentException">Incorrect title.</exception>
+    /// <param name="title">
+    /// Title.
+    /// </param>
+    /// <param name="author">
+    /// Author.
+    /// </param>
+    /// <param name="genre">
+    /// Genre.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// Incorrect title.
+    /// </exception>
     public Book(string title, Author author, Genre genre)
     {
-        ArgumentNullException.ThrowIfNull(author);
-        ArgumentNullException.ThrowIfNull(genre);
-
         SetTitle(title);
-        SetAuthor(author);
-        SetGenre(genre);
+        Author = author;
+        Genre = genre;
+        IncrementVersion();
+        AddDomainEvent(new BookCreatedDomainEvent(this));
+    }
+
+    /// <summary>
+    /// Updates the book details.
+    /// </summary>
+    public void Update(string title, Author author, Genre genre)
+    {
+        SetTitle(title);
+        Author = author;
+        Genre = genre;
+        IncrementVersion();
+        AddDomainEvent(new BookUpdatedDomainEvent(this));
     }
 
     /// <summary>
     /// Set genre.
     /// </summary>
-    /// <param name="genre">Genre.</param>
-    public void SetGenre(Genre genre)
+    /// <param name="genre">
+    /// Genre.
+    /// </param>
+    public void UpdateGenre(Genre genre)
     {
-        ArgumentNullException.ThrowIfNull(genre);
-        GenreName = genre.GenreName;
         Genre = genre;
+        IncrementVersion();
+        AddDomainEvent(new BookUpdatedDomainEvent(this));
     }
 
     /// <summary>
     /// Set author.
     /// </summary>
-    /// <param name="author">Author.</param>
-    public void SetAuthor(Author author)
+    /// <param name="author">
+    /// Author.
+    /// </param>
+    public void UpdateAuthor(Author author)
     {
-        ArgumentNullException.ThrowIfNull(author);
-        AuthorId = author.AuthorId;
         Author = author;
-    }
-
-    public void Publish()
-    {
-        IsPublished = true;
+        IncrementVersion();
+        AddDomainEvent(new BookUpdatedDomainEvent(this));
     }
 
     /// <summary>
     /// Set title.
     /// </summary>
-    /// <param name="title">Title.</param>
-    /// <exception cref="ArgumentException">Incorrect title.</exception>
-    public void SetTitle(string title)
+    /// <param name="title">
+    /// Title.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// Incorrect title.
+    /// </exception>
+    public void UpdateTitle(string title)
+    {
+        SetTitle(title);
+        IncrementVersion();
+        AddDomainEvent(new BookUpdatedDomainEvent(this));
+    }
+
+    /// <summary>
+    /// Marks the book as deleted.
+    /// </summary>
+    public void MarkDeleted()
+    {
+        AddDomainEvent(new BookDeletedDomainEvent(BookId));
+    }
+
+    private void SetTitle(string title)
     {
         if (string.IsNullOrWhiteSpace(title))
         {
@@ -110,10 +133,5 @@ public class Book
             throw new ArgumentException($"{nameof(title)} cannot exceed {MaxTitleLength} characters.", nameof(title));
         }
         Title = title.Trim().ToUpperInvariant();
-    }
-
-    public void Unpublish()
-    {
-        IsPublished = false;
     }
 }

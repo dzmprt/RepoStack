@@ -1,3 +1,5 @@
+using Books.Application.UseCase.Authors.Queries.GetAuthorsByFilter;
+using Books.Domain;
 using FluentValidation;
 
 namespace Books.Application.UseCase.Books.Queries.GetBooksByFilter;
@@ -8,11 +10,11 @@ namespace Books.Application.UseCase.Books.Queries.GetBooksByFilter;
 internal sealed class GetBooksByFilterQueryValidator : AbstractValidator<GetBooksByFilterQuery>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="GetBooksByFilterQueryValidator"/>.
+    /// Initializes a new instance of <see cref="GetBooksByFilterQueryValidator"/>.
     /// </summary>
     public GetBooksByFilterQueryValidator()
     {
-        RuleFor(q => q.Limit).InclusiveBetween(1, 100).When(q => q.Limit.HasValue);
+        RuleFor(q => q.Limit).GreaterThanOrEqualTo(1).When(q => q.Limit.HasValue);
         RuleFor(q => q.Offset).GreaterThanOrEqualTo(0).When(q => q.Offset.HasValue);
         RuleFor(q => q.FreeText).MaximumLength(1000);
     }

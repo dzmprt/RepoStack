@@ -4,14 +4,13 @@ using Books.Infrastructure;
 namespace Books.WebApi;
 
 /// <summary>
-/// Database initialization extensions.
+/// Initializes the sample database.
 /// </summary>
 public static class InitDbExtensions
 {
     /// <summary>
-    /// Creates the database schema and seeds sample data.
+    /// Creates and seeds the database.
     /// </summary>
-    /// <param name="app"><see cref="WebApplication"/>.</param>
     public static void InitDatabase(this WebApplication app)
     {
         using var scope = app.Services.CreateScope();
@@ -84,12 +83,6 @@ public static class InitDbExtensions
             new("The Bureau of Odd Affairs", authors[14], genres[4]),
             new("Toothpaste Politics", authors[14], genres[4]),
         };
-
-        foreach (var book in books)
-        {
-            book.Publish();
-        }
-
         db.Books.AddRange(books);
         db.SaveChanges();
     }

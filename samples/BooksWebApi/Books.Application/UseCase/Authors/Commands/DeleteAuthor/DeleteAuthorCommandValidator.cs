@@ -8,7 +8,7 @@ namespace Books.Application.UseCase.Authors.Commands.DeleteAuthor;
 internal sealed class DeleteAuthorCommandValidator : AbstractValidator<DeleteAuthorCommand>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="DeleteAuthorCommandValidator"/>.
+    /// Initializes a new instance of <see cref="DeleteAuthorCommandValidator"/>.
     /// </summary>
     public DeleteAuthorCommandValidator()
     {
