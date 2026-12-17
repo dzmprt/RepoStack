@@ -1,3 +1,4 @@
+using Books.Application.UseCase.Authors.Commands.CreateAuthor;
 using Books.Domain;
 using FluentValidation;
 
@@ -9,7 +10,7 @@ namespace Books.Application.UseCase.Genres.Commands.CreateGenre;
 internal sealed class CreateGenreCommandValidator : AbstractValidator<CreateGenreCommand>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="CreateGenreCommandValidator"/>.
+    /// Initializes a new instance of <see cref="CreateGenreCommandValidator"/>.
     /// </summary>
     public CreateGenreCommandValidator()
     {

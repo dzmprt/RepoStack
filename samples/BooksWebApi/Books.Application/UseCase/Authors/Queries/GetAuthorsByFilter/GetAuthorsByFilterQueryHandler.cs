@@ -1,32 +1,42 @@
+using RepoStack;
 using Books.Domain;
 using MitMediator;
-using Books.Application.DbQueries;
-using RepoStack;
 
 namespace Books.Application.UseCase.Authors.Queries.GetAuthorsByFilter;
 
 /// <summary>
 /// Handler for <see cref="GetAuthorsByFilterQuery"/>.
 /// </summary>
-internal sealed class GetAuthorsByFilterQueryHandler(IProvider<Author> authorProvider) : IRequestHandler<GetAuthorsByFilterQuery, Author[]>
+internal sealed class GetAuthorsByFilterQueryHandler : IRequestHandler<GetAuthorsByFilterQuery, Author[]>
 {
+    private readonly IProvider<Author> _authorProvider;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="GetAuthorsByFilterQueryHandler"/>.
+    /// </summary>
+    /// <param name="authorProvider">
+    /// Author provider.
+    /// </param>
+    public GetAuthorsByFilterQueryHandler(IProvider<Author> authorProvider)
+    {
+        _authorProvider = authorProvider;
+    }
+    
+    /// <summary>
+    /// Retrieves the authors matching the requested filter and page.
+    /// </summary>
     /// <inheritdoc/>
-    public async ValueTask<Author[]> HandleAsync(GetAuthorsByFilterQuery request, CancellationToken cancellationToken)
+    public ValueTask<Author[]> HandleAsync(GetAuthorsByFilterQuery request, CancellationToken cancellationToken)
     {
         var freeText = request.FreeText?.Trim().ToUpperInvariant();
-        if (!string.IsNullOrWhiteSpace(freeText))
-        {
-            var byFreeTextQuery = new AuthorByFreeTextQuery(freeText, false, request.Limit ?? 10, request.Offset);
-            return await authorProvider.ToArrayAsync(byFreeTextQuery, cancellationToken);
-        }
-        else
-        {
-            var emptyQuery = new Query<Author>(
-                author => !author.IsDeleted,
-                [new QueryOrder<Author, int>(a => a.AuthorId)],
-                request.Limit ?? 10,
-                request.Offset);
-            return await authorProvider.ToArrayAsync(emptyQuery, cancellationToken);
-        }
+        return _authorProvider.ToArrayAsync(
+            freeText is null
+                ? null
+                : q => q.FirstName.Contains(freeText) || q.LastName.Contains(freeText),
+            new QueryOrder<Author, int>(a => a.AuthorId),
+            request.Limit,
+            request.Offset,
+            cancellationToken
+        );
     }
 }

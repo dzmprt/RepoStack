@@ -9,7 +9,7 @@ namespace Books.Application.UseCase.Genres.Commands.DeleteGenre;
 internal sealed class DeleteGenreCommandValidator : AbstractValidator<DeleteGenreCommand>
 {
     /// <summary>
-    /// Initializes a new instance of the <see cref="DeleteGenreCommandValidator"/>.
+    /// Initializes a new instance of <see cref="DeleteGenreCommandValidator"/>.
     /// </summary>
     public DeleteGenreCommandValidator()
     {

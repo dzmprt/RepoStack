@@ -12,16 +12,19 @@ namespace Books.Application;
 public static class DependencyInjection
 {
     /// <summary>
-    /// Add application services.
+    /// Registers the mediator, request validators and validation pipeline.
     /// </summary>
-    /// <param name="services"><see cref="IServiceProvider"/>.</param>
-    /// <returns><see cref="IServiceProvider"/></returns>
+    /// <param name="services">
+    /// The service collection to configure.
+    /// </param>
+    /// <returns>
+    /// The same service collection for further configuration.
+    /// </returns>
     public static IServiceCollection AddApplicationServices(this IServiceCollection services)
     {
         return services
             .AddMitMediator()
             .AddValidatorsFromAssembly(Assembly.GetExecutingAssembly(), includeInternalTypes: true)
-            .AddScoped(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>))
-            .AddScoped(typeof(IPipelineBehavior<,>), typeof(DatabaseTransactionBehavior<,>));
+            .AddScoped(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
     }
 }

@@ -1,9 +1,11 @@
+using Books.Domain.Events;
+
 namespace Books.Domain;
 
 /// <summary>
 /// Book genre.
 /// </summary>
-public class Genre
+public class Genre : DomainEntity
 {
     /// <summary>
     /// Max genre name length.
@@ -20,18 +22,40 @@ public class Genre
     /// <summary>
     /// Initializes a new instance of the <see cref="Genre"/>.
     /// </summary>
-    /// <param name="genreName">Genre name</param>
-    /// <exception cref="ArgumentException">Incorrect name.</exception>
+    /// <param name="genreName">
+    /// The name to trim and normalize.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// Incorrect name.
+    /// </exception>
     public Genre(string genreName)
+    {
+        GenreName = NormalizeName(genreName);
+        AddDomainEvent(new GenreCreatedDomainEvent(this));
+    }
+
+    /// <summary>
+    /// Validates a genre name and returns the trimmed, uppercase key used for storage and lookup.
+    /// </summary>
+    public static string NormalizeName(string genreName)
     {
         if (string.IsNullOrWhiteSpace(genreName))
         {
             throw new ArgumentException($"{nameof(genreName)} is empty.", nameof(genreName));
         }
-        if (genreName.Length > MaxGenreNameLength)
+        var normalizedName = genreName.Trim().ToUpperInvariant();
+        if (normalizedName.Length > MaxGenreNameLength)
         {
             throw new ArgumentException($"{nameof(genreName)} cannot exceed {MaxGenreNameLength} characters.", nameof(genreName));
         }
-        GenreName = genreName.Trim().ToUpperInvariant();
+        return normalizedName;
+    }
+
+    /// <summary>
+    /// Marks the genre as deleted.
+    /// </summary>
+    public void MarkDeleted()
+    {
+        AddDomainEvent(new GenreDeletedDomainEvent(GenreName));
     }
 }

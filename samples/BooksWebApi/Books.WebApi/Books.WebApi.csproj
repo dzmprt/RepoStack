@@ -4,7 +4,9 @@
         <TargetFramework>net10.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
-        <LangVersion>14</LangVersion>
+        <IsPackable>false</IsPackable>
+        <WarnOnPackingNonPackableProject>false</WarnOnPackingNonPackableProject>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
     </PropertyGroup>
 
     <PropertyGroup>
@@ -12,18 +14,9 @@
         <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)</OpenApiDocumentsDirectory>
     </PropertyGroup>
 
-    <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-      <DocumentationFile>bin\Debug\net10.0\Books.WebApi.xml</DocumentationFile>
-    </PropertyGroup>
-
-    <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
-      <DocumentationFile>bin\Release\net10.0\Books.WebApi.xml</DocumentationFile>
-    </PropertyGroup>
-
     <ItemGroup>
       <ProjectReference Include="..\Books.Application\Books.Application.csproj" />
       <ProjectReference Include="..\Books.Infrastructure\Books.Infrastructure.csproj" />
-      <InternalsVisibleTo Include="BooksWebApi.Tests" />
     </ItemGroup>
 
     <ItemGroup>

@@ -9,17 +9,17 @@ namespace Books.Application.UseCase.Books.Queries.GetBooksByFilter;
 public struct GetBooksByFilterQuery : IRequest<Book[]>
 {
     /// <summary>
-    /// Limit.
+    /// Gets the maximum number of results to return.
     /// </summary>
     public int? Limit { get; init; }
-
+    
     /// <summary>
-    /// Offset.
+    /// Gets the number of matching rows to skip.
     /// </summary>
     public int? Offset { get; init; }
-
+    
     /// <summary>
-    /// Free text.
+    /// Gets the optional search text.
     /// </summary>
     public string? FreeText { get; init; }
 }

@@ -11,9 +11,9 @@
         <RepositoryType>git</RepositoryType>
         <Authors>Dzmitry Pratsko</Authors>
         <Title>RepoStack</Title>
-        <Description>Database-agnostic repository and query abstractions for .NET applications.</Description>
-        <Version>0.0.1-alpha-3</Version>
-        <PackageReleaseNotes>RepoStack now supports nullable predicates for DeleteAsync and DeleteManyAsync. DeleteAsync requires exactly one match. A null predicate in DeleteManyAsync deletes all entities. Batch writes are atomic, and failed or canceled writes roll back the entire transaction. Updates reject missing keys. Updates and upserts count only changed or inserted entities. Built-in paged queries use primary keys to break ties. PostgreSQL and SQL Server now require explicit opt-in for client-side evaluation of custom ApplyQuery implementations. Reduced memory allocations for query construction and SQL result materialization.</PackageReleaseNotes>
+        <Description>Data access abstractions for .NET applications with support for queries, repositories, transaction management, conditional inserts and updates, and repository hooks that run before and after writes.</Description>
+        <Version>0.0.1-alpha-4</Version>
+        <PackageReleaseNotes>0.0.1-alpha-4</PackageReleaseNotes>
         <PackageIcon>logo.png</PackageIcon>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageTags>repostack;repository;</PackageTags>
@@ -25,12 +25,4 @@
     <ItemGroup>
         <None Include="..\..\assets\logo.png" Pack="true" PackagePath=""/>
     </ItemGroup>
-    <ItemGroup>
-        <InternalsVisibleTo Include="RepoStack.PostgreSQL" />
-        <InternalsVisibleTo Include="RepoStack.SqlServer" />
-        <InternalsVisibleTo Include="RepoStack.EntityFrameworkCore" />
-        <InternalsVisibleTo Include="RepoStack.MongoDB" />
-        <InternalsVisibleTo Include="RepoStack.Tests" />
-    </ItemGroup>
-
 </Project>

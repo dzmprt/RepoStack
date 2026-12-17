@@ -9,11 +9,14 @@ namespace Books.Infrastructure.Configurations;
 /// </summary>
 public class AuthorTypeConfiguration : IEntityTypeConfiguration<Author>
 {
-
+    /// <summary>
+    /// Configures the EF Core mapping for <see cref="Author"/>.
+    /// </summary>
     /// <inheritdoc/>
     public void Configure(EntityTypeBuilder<Author> builder)
     {
         builder.HasKey(e => e.AuthorId);
+        builder.Ignore(e => e.DomainEvents);
         builder.Property(e => e.FirstName).IsRequired().HasMaxLength(Author.MaxNameLength);
         builder.Property(e => e.LastName).IsRequired().HasMaxLength(Author.MaxNameLength);
     }

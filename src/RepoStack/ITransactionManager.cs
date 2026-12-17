@@ -13,17 +13,30 @@ public interface ITransactionManager
     /// <summary>
     /// Starts a transaction when one is not already active.
     /// </summary>
-    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="cancellationToken">
+    /// The cancellation token.
+    /// </param>
+    /// <returns>
+    /// An operation that completes when the transaction request has finished.
+    /// </returns>
     ValueTask BeginTransactionIfNotExistsAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// Commits the active transaction.
     /// </summary>
-    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="cancellationToken">
+    /// The cancellation token.
+    /// </param>
+    /// <returns>
+    /// An operation that completes when the transaction request has finished.
+    /// </returns>
     ValueTask CommitTransactionIfExistsAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// Rolls back the active transaction.
     /// </summary>
+    /// <returns>
+    /// An operation that completes when the transaction request has finished.
+    /// </returns>
     ValueTask RollbackTransactionIfExistsAsync();
 }
