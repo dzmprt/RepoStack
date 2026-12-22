@@ -41,6 +41,8 @@ public static class DependencyInjection
             .AddDbContext<DbContext, ApplicationDbContext>((provider, options) =>
                 options.UseSqlite(provider.GetRequiredService<SqliteConnection>().ConnectionString))
             .AddRepoStackEntityFrameworkCore()
+            .AddTransient<IRepository<Author>, CustomEntityFrameworkCoreRepository<Author>>()
+            .AddTransient<IRepository<Genre>, CustomEntityFrameworkCoreRepository<Genre>>()
             .AddTransient<IRepository<Book>, BookRepository>();
     }
 }
