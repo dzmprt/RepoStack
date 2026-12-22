@@ -57,7 +57,7 @@ public class EntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where TEn
     protected virtual IQueryable<TEntity> Source => AsNoTracking ? DbSet.AsNoTracking() : DbSet.AsTracking();
 
     /// <summary>
-    /// Applies the requested sort or orders by all primary key columns when a key is available.
+    /// Applies the requested sort and breaks ties by primary key when available.
     /// </summary>
     /// <param name="source">
     /// The query to order.
@@ -70,26 +70,18 @@ public class EntityFrameworkCoreProvider<TEntity> : IProvider<TEntity> where TEn
     /// </returns>
     protected virtual IQueryable<TEntity> Order(IQueryable<TEntity> source, IReadOnlyList<IQueryOrder<TEntity>> orderings)
     {
-        if (orderings.Count > 0)
-        {
-            return source.ApplyOrdering(orderings);
-        }
+        var ordered = orderings.Count == 0
+            ? null
+            : (IOrderedQueryable<TEntity>)source.ApplyOrdering(orderings);
 
-        var key = DbSet.EntityType.FindPrimaryKey();
-        if (key is null)
-        {
-            return source;
-        }
-
-        IOrderedQueryable<TEntity>? ordered = null;
-        foreach (var property in key.Properties)
+        foreach (var property in DbSet.EntityType.FindPrimaryKey()?.Properties ?? [])
         {
             var name = property.Name;
             ordered = ordered is null
                 ? source.OrderBy(row => EF.Property<object>(row, name))
                 : ordered.ThenBy(row => EF.Property<object>(row, name));
         }
-        return ordered!;
+        return ordered ?? source;
     }
 
     private static Expression<Func<TEntity, bool>>? Predicate(IQueryOptions<TEntity> query)

@@ -132,7 +132,12 @@ public sealed class EntityFrameworkCoreProviderTests
         await db.SaveChangesAsync();
         var pairs = new EntityFrameworkCoreProvider<Pair>(db);
         Assert.Equal([new Pair(1, 1), new Pair(1, 2), new Pair(2, 1)], await pairs.ToArrayAsync(default));
+        var page = new Query<Pair>(orderings: [new QueryOrder<Pair, int>(x => x.Group, descending: true)], limit: 2);
+        Assert.Equal([new Pair(2, 1), new Pair(1, 1)], await pairs.ToArrayAsync(page, default));
+
         var labels = new EntityFrameworkCoreProvider<Label>(db);
         Assert.Equal([new Label("C"), new Label("C")], await labels.ToArrayAsync(x => x.Name == "C", default));
+        var byName = new Query<Label>(orderings: [new QueryOrder<Label, string>(x => x.Name)]);
+        Assert.Equal(new Label("A"), await labels.FirstAsync(byName, default));
     }
 }

@@ -277,7 +277,9 @@ With automatic startup enabled, call `CommitTransactionIfExistsAsync(ct)` explic
 
 Providers use `AsNoTracking`. Load entities through `IRepository<TEntity>` in the current scope before updating them.
 
-Ordered reads and paged deletes default to ascending primary key order. Projected `DistinctAsync` uses .NET equality and keeps the first occurrence of each value.
+Ordered reads and paged deletes use ascending primary key order by default and to break ties in explicit sorts. For keyless types, specify a unique ordering when paging.
+
+Projected `DistinctAsync` uses .NET equality and keeps the first occurrence of each value.
 
 ### Saving changes
 

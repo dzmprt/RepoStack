@@ -219,6 +219,25 @@ public sealed class EntityFrameworkCoreRepositoryTests
     }
 
     [Fact]
+    public async Task PagedDeleteMatchesTheReadWhenSortValuesTie()
+    {
+        await using var db = new TestContext();
+        await db.SeedAsync();
+
+        // The entity read and the key-only delete subquery can use different covering indexes.
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE INDEX IX_Items_Name_Id_Parent ON Items (Name, Id DESC, ParentId);
+            CREATE INDEX IX_Items_Name ON Items (Name);
+            """);
+        var page = new Query<Item>(orderings: [new QueryOrder<Item, string>(x => x.Name, descending: true)], limit: 1);
+
+        Assert.Equal(1, Assert.Single(await db.Provider.ToArrayAsync(page, default)).Id);
+        Assert.Equal(1, await db.Repository.DeleteManyAsync(page, default));
+        var remaining = await db.Provider.ToArrayAsync(null, x => x.Id, default);
+        Assert.Equal([2, 3, 4], remaining);
+    }
+
+    [Fact]
     public async Task HooksReceiveInputsAndOnlyActuallyAffectedRows()
     {
         await using var db = new TestContext();
